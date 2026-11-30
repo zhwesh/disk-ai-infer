@@ -1,0 +1,15 @@
+# 文档与进度记录不纳入版本控制
+docs/
+AGENTS.md
+PROGRESS.md
+
+# 构建产物与临时文件
+bin/
+.probe/
+*.o
+*.log
+
+# 权重与缓存
+weights/
+__pycache__/
+*.pyc
