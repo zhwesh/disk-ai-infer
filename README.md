@@ -56,6 +56,8 @@ logits → argmax → 下一token
 
 默认GPU路径覆盖路由专家FFN、共享专家FFN、attention的q_a/q_b/kv/output_b与分组output_a、输出层与Engram投影。indexer、压缩机逐元素与部分权重在CPU。`DSV41_CPU=1`关闭全部显存缓存并回退CPU。
 
+运行层由`infer::ModelRegistry`按GGUF的`general.architecture`选择模型实现：`infer::IModel`提供前向、重置与缓存统计，`infer::ITokenizer`与`infer::IChatTemplate`由模型提供，采样器位于`src/runtime/`。模型差异集中在`src/models/<arch>/`；新增架构需实现上述接口并在模型源文件中注册arch名。
+
 缓存预算：
 
 | 缓存 | 默认容量 | 环境变量 |
@@ -77,6 +79,7 @@ disk-ai-infer/
   src/
     app/main.cpp            推理入口
     core/gguf.{h,cpp}       GGUF加载
+    runtime/                IModel、ITokenizer、IChatTemplate、采样器与模型注册
     models/deepseek41/      V4.1配置、张量、前向、Engram、嵌入、线性、tokenizer、GPU缓存与attention
     ops/iq_quant.{h,cu}     IQ、Q5_K与Q8_0算子
     ops/iq_tables.h         量化码本

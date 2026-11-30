@@ -1,116 +1,28 @@
-#include "models/deepseek41/config.h"
-#include "models/deepseek41/layer.h"
-#include "models/deepseek41/gpu.h"
-#include "models/deepseek41/engram.h"
-#include "models/deepseek41/tokenizer.h"
 #include "core/gguf.h"
+#include "runtime/model.h"
+#include "runtime/sampler.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
 #include <chrono>
-#include <limits>
-#include <random>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <locale.h>
+#include <memory>
+#include <random>
 #include <readline/history.h>
 #include <readline/readline.h>
-#include <memory>
 #include <string>
 #include <thread>
 #include <unistd.h>
 #include <vector>
 
 namespace {
-
-constexpr int kUserToken = 128803;
-constexpr int kAssistantToken = 128804;
-constexpr int kSystemToken = 128799;    // <｜System｜>
-constexpr int kNoThinkToken = 128822;   // </think>
-constexpr int kThinkToken = 128821;     // <think>
-
-dsv41::GpuTensorCache* gEngramCache = nullptr;
-
-bool engramGpuLinear(const gguf::Model& model, const std::string& name,
-                     const std::vector<float>& x, std::vector<float>& y) {
-    return gEngramCache != nullptr && dsv41::gpu_linear(*gEngramCache, model, name, x, y);
-}
-
-/**
- * 按温度与top-p从logits采样一个token。
- * @param logits 模型输出logits
- * @param temperature 温度，<=0时退化为argmax
- * @param topP 核采样阈值
- * @param rng 随机数引擎
- * @returns 采样得到的token编号
- */
-int sample_token(const std::vector<float>& logits, float temperature, float topP,
-                 std::mt19937& rng) {
-    if (logits.empty()) {
-        return 1;
-    }
-    if (temperature <= 0.0f) {
-        return static_cast<int>(std::max_element(logits.begin(), logits.end()) -
-                                logits.begin());
-    }
-    std::vector<int> order(logits.size());
-    for (size_t i = 0; i < order.size(); ++i) {
-        order[i] = static_cast<int>(i);
-    }
-    std::sort(order.begin(), order.end(),
-              [&](int a, int b) { return logits[a] > logits[b]; });
-    const float maxLogit = logits[static_cast<size_t>(order[0])];
-    std::vector<double> probs(order.size());
-    double total = 0.0;
-    for (size_t i = 0; i < order.size(); ++i) {
-        const double value =
-            std::exp(static_cast<double>(logits[static_cast<size_t>(order[i])] - maxLogit) /
-                     static_cast<double>(temperature));
-        probs[i] = value;
-        total += value;
-    }
-    for (double& value : probs) {
-        value /= total;
-    }
-    size_t keep = probs.size();
-    if (topP > 0.0f && topP < 1.0f) {
-        double cumulative = 0.0;
-        for (size_t i = 0; i < probs.size(); ++i) {
-            cumulative += probs[i];
-            if (cumulative >= static_cast<double>(topP)) {
-                keep = i + 1;
-                break;
-            }
-        }
-    }
-    double mass = 0.0;
-    for (size_t i = 0; i < keep; ++i) {
-        mass += probs[i];
-    }
-    std::uniform_real_distribution<double> dist(0.0, mass);
-    const double pick = dist(rng);
-    double cumulative = 0.0;
-    for (size_t i = 0; i < keep; ++i) {
-        cumulative += probs[i];
-        if (pick <= cumulative) {
-            return order[i];
-        }
-    }
-    return order[keep - 1];
-}
-
-int sample_without_eos(const std::vector<float>& logits, float temperature, float topP,
-                       std::mt19937& rng) {
-    std::vector<float> filtered = logits;
-    if (filtered.size() > 1) {
-        filtered[1] = -std::numeric_limits<float>::infinity();
-    }
-    return sample_token(filtered, temperature, topP, rng);
-}
 
 /**
  * 将秒数格式化为分秒字符串。
@@ -166,42 +78,15 @@ private:
 /**
  * 缓存统计快照。
  */
-struct CacheSnapshot {
-    size_t hits = 0;
-    size_t misses = 0;
-    size_t expertHits = 0;
-    size_t expertMisses = 0;
-};
+using CacheSnapshot = infer::CacheCounters;
 
 /**
- * 读取当前显存缓存统计。
- * @param expert 专家缓存
- * @param tensor 张量缓存
- * @param attn attention缓存
- * @param output 输出缓存
- * @param engram Engram缓存
+ * 读取当前缓存统计。
+ * @param model 模型
  * @returns 统计快照
  */
-CacheSnapshot snapshot(const dsv41::GpuExpertCache* expert,
-                       const dsv41::GpuTensorCache* tensor,
-                       const dsv41::GpuTensorCache* attn,
-                       const dsv41::GpuTensorCache* output,
-                       const dsv41::GpuTensorCache* engram) {
-    CacheSnapshot s;
-    if (expert != nullptr) {
-        s.expertHits = expert->hits();
-        s.expertMisses = expert->misses();
-        s.hits += s.expertHits;
-        s.misses += s.expertMisses;
-    }
-    const dsv41::GpuTensorCache* caches[] = {tensor, attn, output, engram};
-    for (const dsv41::GpuTensorCache* cache : caches) {
-        if (cache != nullptr) {
-            s.hits += cache->hits();
-            s.misses += cache->misses();
-        }
-    }
-    return s;
+CacheSnapshot snapshot(const infer::IModel& model) {
+    return model.cacheCounters();
 }
 
 /**
@@ -440,87 +325,20 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    gguf::Model model;
-    model.add_shards(argv[1]);
-    {
-        size_t hostMb = 10240;
-        if (const char* env = std::getenv("DSV41_HOST_MB")) {
-            hostMb = static_cast<size_t>(std::strtoull(env, nullptr, 10));
-        }
-        model.enable_host_attn_cache(hostMb * 1024ull * 1024ull);
-    }
-    gguf::File engram;
-    gguf::File* engramPtr = nullptr;
-    if (std::string(argv[2]) != "-") {
-        engram.open(argv[2]);
-        engramPtr = &engram;
-    }
-    const dsv41::Config config = dsv41::load_config(*model.files[0]);
-    dsv41::Tokenizer tokenizer;
-    if (!tokenizer.load(*model.files[0])) {
-        std::fprintf(stderr, "tokenizer load failed\n");
+    infer::ModelOptions options;
+    options.firstShard = argv[1];
+    options.engramShard = argv[2];
+    std::unique_ptr<infer::IModel> model;
+    try {
+        model = infer::ModelRegistry::create(options);
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "模型加载失败: %s\n", error.what());
         return 1;
     }
-    const std::vector<std::pair<int, std::string>> specialTokens = {
-        {0, "<｜begin▁of▁sentence｜>"},
-        {kUserToken, "<｜User｜>"},
-        {kAssistantToken, "<｜Assistant｜>"},
-        {kSystemToken, "<｜System｜>"},
-        {kThinkToken, "<think>"},
-        {kNoThinkToken, "</think>"},
-    };
-    for (const auto& item : specialTokens) {
-        if (tokenizer.token_text(item.first) != item.second) {
-            std::fprintf(stderr, "特殊token不一致: id=%d text=%s\n",
-                         item.first, tokenizer.token_text(item.first).c_str());
-            return 1;
-        }
+    if (!model) {
+        return 1;
     }
-
-    std::unique_ptr<dsv41::GpuExpertCache> gpuCache;
-    std::unique_ptr<dsv41::GpuTensorCache> tensorCache;
-    std::unique_ptr<dsv41::GpuTensorCache> attnCache;
-    std::unique_ptr<dsv41::GpuTensorCache> outputCache;
-    std::unique_ptr<dsv41::GpuTensorCache> engramCache;
-    if (std::getenv("DSV41_CPU") == nullptr) {
-        size_t mb = 4736;
-        if (const char* value = std::getenv("DSV41_GPU_MB")) {
-            mb = static_cast<size_t>(std::atoi(value));
-        }
-        gpuCache = std::make_unique<dsv41::GpuExpertCache>(mb * 1024ULL * 1024ULL);
-        dsv41::set_expert_cache(gpuCache.get());
-        size_t tensorMb = 1728;
-        if (const char* value = std::getenv("DSV41_TENSOR_MB")) {
-            tensorMb = static_cast<size_t>(std::atoi(value));
-        }
-        tensorCache = std::make_unique<dsv41::GpuTensorCache>(tensorMb * 1024ULL * 1024ULL);
-        dsv41::set_tensor_cache(tensorCache.get());
-        size_t attnMb = 4224;
-        if (const char* value = std::getenv("DSV41_ATTN_MB")) {
-            attnMb = static_cast<size_t>(std::atoi(value));
-        }
-        if (attnMb > 0) {
-            attnCache = std::make_unique<dsv41::GpuTensorCache>(attnMb * 1024ULL * 1024ULL);
-            dsv41::set_attention_tensor_cache(attnCache.get());
-        }
-        size_t outputMb = 640;
-        if (const char* value = std::getenv("DSV41_OUTPUT_MB")) {
-            outputMb = static_cast<size_t>(std::atoi(value));
-        }
-        if (outputMb > 0) {
-            outputCache = std::make_unique<dsv41::GpuTensorCache>(outputMb * 1024ULL * 1024ULL);
-            dsv41::set_output_tensor_cache(outputCache.get());
-        }
-        size_t engramMb = 256;
-        if (const char* value = std::getenv("DSV41_ENGRAM_MB")) {
-            engramMb = static_cast<size_t>(std::atoi(value));
-        }
-        if (engramMb > 0) {
-            engramCache = std::make_unique<dsv41::GpuTensorCache>(engramMb * 1024ULL * 1024ULL);
-            gEngramCache = engramCache.get();
-            dsv41::set_engram_gpu_linear(engramGpuLinear);
-        }
-    }
+    const infer::ITokenizer& tokenizer = model->tokenizer();
 
     int maxNew = 64;
     if (const char* value = std::getenv("DSV41_CHAT_MAX")) {
@@ -529,13 +347,18 @@ int main(int argc, char** argv) {
     if (maxNew < 1) {
         maxNew = 1;
     }
-    float chatTemperature = 0.0f;
+    infer::SamplerConfig samplerConfig;
     if (const char* value = std::getenv("DSV41_CHAT_TEMP")) {
-        chatTemperature = static_cast<float>(std::atof(value));
+        samplerConfig.temperature = static_cast<float>(std::atof(value));
     }
-    float chatTopP = 1.0f;
     if (const char* value = std::getenv("DSV41_CHAT_TOP_P")) {
-        chatTopP = static_cast<float>(std::atof(value));
+        samplerConfig.topP = static_cast<float>(std::atof(value));
+    }
+    if (const char* value = std::getenv("DSV41_CHAT_REP")) {
+        samplerConfig.repetitionPenalty = static_cast<float>(std::atof(value));
+    }
+    if (const char* value = std::getenv("DSV41_CHAT_REP_WINDOW")) {
+        samplerConfig.repetitionWindow = std::atoi(value);
     }
     std::mt19937 rng(0x5eed1234u);
     int maxContext = 4096;
@@ -546,14 +369,12 @@ int main(int argc, char** argv) {
         }
     }
 
-    dsv41::ForwardState state;
-    std::vector<int> history;
     int pos = 0;
 
     std::printf("DeepSeek-V4.1-Flash-1017终端对话\n");
     std::printf("模型：%s\n", argv[1]);
     std::printf("上下文上限：%d tokens；单轮最大生成：%d tokens；temperature=%.2f top_p=%.2f\n",
-                maxContext, maxNew, chatTemperature, chatTopP);
+                maxContext, maxNew, samplerConfig.temperature, samplerConfig.topP);
     printHelp();
     std::printf("\n");
 
@@ -584,8 +405,7 @@ int main(int argc, char** argv) {
             continue;
         }
         if (line == "/reset") {
-            state = dsv41::ForwardState();
-            history.clear();
+            model->reset();
             pos = 0;
             std::printf("上下文已清空。\n\n");
             continue;
@@ -594,69 +414,25 @@ int main(int argc, char** argv) {
         const bool thinking = std::getenv("DSV41_CHAT_THINK") != nullptr;
         const bool plainPrompt = std::getenv("DSV41_CHAT_PLAIN") != nullptr;
         const bool instructionPrompt = std::getenv("DSV41_CHAT_INSTRUCTION") != nullptr;
-        std::vector<int> prompt;
-        if (instructionPrompt) {
-            std::string text = "### Instruction:\n" + line + "\n\n### Response:\n";
-            prompt = tokenizer.encode(text);
-            if (history.empty()) {
-                prompt.insert(prompt.begin(), 0);
-            }
-        } else if (plainPrompt) {
-            const char* envSystem = std::getenv("DSV41_CHAT_SYSTEM");
-            const std::string systemPrompt = envSystem != nullptr ? envSystem : "";
-            std::string text;
-            if (history.empty() && !systemPrompt.empty()) {
-                text = "System: " + systemPrompt + "\n";
-            }
-            text += "User: " + line + "\nAssistant:";
-            prompt = tokenizer.encode(text);
-            if (history.empty()) {
-                prompt.insert(prompt.begin(), 0);
-            }
-        } else {
-            if (history.empty()) {
-                const char* envSystem = std::getenv("DSV41_CHAT_SYSTEM");
-                std::string systemPrompt = envSystem != nullptr ? envSystem : "";
-                if (thinking) {
-                    int effort = 75;
-                    if (const char* envEffort = std::getenv("DSV41_CHAT_EFFORT")) {
-                        effort = std::atoi(envEffort);
-                    }
-                    if (effort < 1) {
-                        effort = 1;
-                    } else if (effort > 100) {
-                        effort = 100;
-                    }
-                    char prefix[160];
-                    std::snprintf(prefix, sizeof(prefix),
-                                  "Reasoning Effort: %d (range 1-100, the higher the value, "
-                                  "the more thorough the reasoning)\n\n",
-                                  effort);
-                    systemPrompt = std::string(prefix) + systemPrompt;
-                }
-                if (!systemPrompt.empty()) {
-                    prompt.push_back(kSystemToken);
-                    const std::vector<int> systemTokens = tokenizer.encode(systemPrompt);
-                    prompt.insert(prompt.end(), systemTokens.begin(), systemTokens.end());
-                }
-            }
-            prompt.push_back(kUserToken);
-            const std::vector<int> userTokens = tokenizer.encode(line);
-            prompt.insert(prompt.end(), userTokens.begin(), userTokens.end());
-            prompt.push_back(kAssistantToken);
-            if (std::getenv("DSV41_CHAT_NOTAG") == nullptr) {
-                prompt.push_back(thinking ? kThinkToken : kNoThinkToken);
-            }
-            if (history.empty()) {
-                prompt.insert(prompt.begin(), 0);   // 首轮以BOS起始
-            }
+        infer::ChatOptions chatOptions;
+        chatOptions.firstTurn = (pos == 0);
+        chatOptions.thinking = thinking;
+        chatOptions.noTag = std::getenv("DSV41_CHAT_NOTAG") != nullptr;
+        chatOptions.mode = instructionPrompt ? infer::ChatMode::Instruction
+                           : plainPrompt    ? infer::ChatMode::Plain
+                                            : infer::ChatMode::Special;
+        if (const char* envSystem = std::getenv("DSV41_CHAT_SYSTEM")) {
+            chatOptions.system = envSystem;
         }
         if (const char* primer = std::getenv("DSV41_CHAT_PRIMER")) {
-            if (primer[0] != '\0') {
-                const std::vector<int> primerTokens = tokenizer.encode(primer);
-                prompt.insert(prompt.end(), primerTokens.begin(), primerTokens.end());
-            }
+            chatOptions.primer = primer;
         }
+        if (const char* envEffort = std::getenv("DSV41_CHAT_EFFORT")) {
+            chatOptions.effort = std::atoi(envEffort);
+        }
+        const std::vector<infer::ChatMessage> messages = {{"user", line}};
+        const std::vector<int> prompt =
+            model->chatTemplate().build(messages, chatOptions, tokenizer);
         if (prompt.empty()) {
             std::printf("输入无法编码。\n\n");
             continue;
@@ -666,9 +442,7 @@ int main(int argc, char** argv) {
             continue;
         }
 
-        const CacheSnapshot before = snapshot(gpuCache.get(), tensorCache.get(),
-                                              attnCache.get(), outputCache.get(),
-                                              engramCache.get());
+        const CacheSnapshot before = snapshot(*model);
         const uint64_t turnReadBefore = gguf::read_bytes();
         const double turnReadSecondsBefore = gguf::read_seconds();
         const auto turnStart = std::chrono::steady_clock::now();
@@ -681,14 +455,12 @@ int main(int argc, char** argv) {
         bool failed = false;
         for (int token : prompt) {
             std::vector<float> logits;
-            if (!dsv41::forward_step(model, engramPtr, config, token, history, 40, pos,
-                                     state, logits)) {
+            if (!model->forward(token, pos, logits)) {
                 std::printf("前向失败：pos=%d\n", pos);
                 failed = true;
                 break;
             }
             lastLogits = logits;
-            history.push_back(token);
             ++pos;
         }
         if (failed) {
@@ -696,7 +468,7 @@ int main(int argc, char** argv) {
             continue;
         }
         bool hasContent = false;
-        next = sample_without_eos(lastLogits, chatTemperature, chatTopP, rng);
+        next = infer::sampleTokenWithoutEos(lastLogits, samplerConfig, rng);
         nextLogit = lastLogits.empty() ? 0.0f : lastLogits[static_cast<size_t>(next)];
         const auto prefillEnd = std::chrono::steady_clock::now();
         if (std::getenv("DSV41_CHAT_DEBUG") != nullptr) {
@@ -727,7 +499,7 @@ int main(int argc, char** argv) {
                 if (hasContent) {
                     break;
                 }
-                next = sample_without_eos(lastLogits, chatTemperature, chatTopP, rng);
+                next = infer::sampleTokenWithoutEos(lastLogits, samplerConfig, rng);
             }
             output.push_back(next);
             const std::string piece = tokenizer.decode({next});
@@ -742,25 +514,22 @@ int main(int argc, char** argv) {
                 break;
             }
             std::vector<float> logits;
-            if (!dsv41::forward_step(model, engramPtr, config, next, history, 40, pos,
-                                     state, logits)) {
+            if (!model->forward(next, pos, logits)) {
                 std::printf("前向失败：pos=%d\n", pos);
                 failed = true;
                 break;
             }
-            history.push_back(next);
             ++pos;
-            next = hasContent ? sample_token(logits, chatTemperature, chatTopP, rng)
-                              : sample_without_eos(logits, chatTemperature, chatTopP, rng);
+            next = hasContent
+                       ? infer::sampleToken(logits, samplerConfig, rng)
+                       : infer::sampleTokenWithoutEos(logits, samplerConfig, rng);
             nextLogit = logits.empty() ? 0.0f : logits[static_cast<size_t>(next)];
         }
         if (!failed && pos < maxContext) {
             std::vector<float> logits;
-            if (!dsv41::forward_step(model, engramPtr, config, 1, history, 40, pos, state,
-                                     logits)) {
+            if (!model->forward(1, pos, logits)) {
                 failed = true;
             } else {
-                history.push_back(1);
                 ++pos;
             }
         }
@@ -773,9 +542,7 @@ int main(int argc, char** argv) {
         const double totalSeconds = std::chrono::duration<double>(turnEnd - turnStart).count();
         const double prefillSeconds = std::chrono::duration<double>(prefillEnd - turnStart).count();
         const double decodeSeconds = std::chrono::duration<double>(lastTokenTime - prefillEnd).count();
-        const CacheSnapshot after = snapshot(gpuCache.get(), tensorCache.get(),
-                                             attnCache.get(), outputCache.get(),
-                                             engramCache.get());
+        const CacheSnapshot after = snapshot(*model);
 
         std::printf("助手> %s\n", tokenizer.decode(output).c_str());
         std::printf("\n");
@@ -790,12 +557,6 @@ int main(int argc, char** argv) {
         std::printf("\n");
     }
 
-    dsv41::set_expert_cache(nullptr);
-    dsv41::set_tensor_cache(nullptr);
-    dsv41::set_attention_tensor_cache(nullptr);
-    dsv41::set_output_tensor_cache(nullptr);
-    dsv41::set_engram_gpu_linear(nullptr);
-    gEngramCache = nullptr;
     if (std::getenv("DSV41_IO_TOP") != nullptr) {
         gguf::dump_read_stats(20);
     }

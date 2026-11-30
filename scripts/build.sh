@@ -37,14 +37,23 @@ CORE=(
   "$ROOT/src/ops/iq_quant.cu"
 )
 
+RUNTIME=(
+  "$ROOT/src/runtime/model.cpp"
+  "$ROOT/src/runtime/sampler.cpp"
+  "$ROOT/src/models/deepseek41/model.cpp"
+  "$ROOT/src/models/deepseek41/template.cpp"
+)
+
 build_nvcc dsv41 \
   "$ROOT/src/app/main.cpp" \
   "${CORE[@]}" \
+  "${RUNTIME[@]}" \
   "$ROOT/src/models/deepseek41/tokenizer.cpp"
 
 build_nvcc dsv41-chat \
   "$ROOT/src/app/chat.cpp" \
   "${CORE[@]}" \
+  "${RUNTIME[@]}" \
   "$ROOT/src/models/deepseek41/tokenizer.cpp" \
   -lreadline
 
