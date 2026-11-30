@@ -1,12 +1,12 @@
 /**
  * V4.1第0层CPU参考实现。
  */
-#include "models/deepseek41/layer.h"
+#include "models/deepseek v4.1 flash/layer.h"
 
-#include "models/deepseek41/embed.h"
-#include "models/deepseek41/engram.h"
-#include "models/deepseek41/gpu.h"
-#include "models/deepseek41/linear.h"
+#include "models/deepseek v4.1 flash/embed.h"
+#include "models/deepseek v4.1 flash/engram.h"
+#include "models/deepseek v4.1 flash/gpu.h"
+#include "models/deepseek v4.1 flash/linear.h"
 #include "ops/iq_quant.h"
 
 #include <algorithm>

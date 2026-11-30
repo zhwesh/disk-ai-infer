@@ -1,12 +1,12 @@
 /**
  * V4.1显存专家缓存与GPU专家FFN实现。
  */
-#include "models/deepseek41/gpu.h"
+#include "models/deepseek v4.1 flash/gpu.h"
 
 #include <chrono>
 
 #include "ops/iq_quant.h"
-#include "models/deepseek41/attn.h"
+#include "models/deepseek v4.1 flash/attn.h"
 
 #include <cuda_runtime.h>
 

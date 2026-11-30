@@ -1,7 +1,7 @@
 /**
  * V4.1 token嵌入查表验证。
  */
-#include "models/deepseek41/embed.h"
+#include "models/deepseek v4.1 flash/embed.h"
 #include "core/gguf.h"
 
 #include <cassert>

@@ -80,7 +80,7 @@ disk-ai-infer/
     app/main.cpp            推理入口
     core/gguf.{h,cpp}       GGUF加载
     runtime/                IModel、ITokenizer、IChatTemplate、采样器与模型注册
-    models/deepseek41/      V4.1配置、张量、前向、Engram、嵌入、线性、tokenizer、GPU缓存与attention
+    models/deepseek v4.1 flash/      V4.1配置、张量、前向、Engram、嵌入、线性、tokenizer、GPU缓存与attention
     ops/iq_quant.{h,cu}     IQ、Q5_K与Q8_0算子
     ops/iq_tables.h         量化码本
   tests/                    算子、模型与参考测试

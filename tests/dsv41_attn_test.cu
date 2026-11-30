@@ -1,9 +1,9 @@
 /**
  * V4.1第0层attention单token测试。
  */
-#include "models/deepseek41/config.h"
-#include "models/deepseek41/embed.h"
-#include "models/deepseek41/linear.h"
+#include "models/deepseek v4.1 flash/config.h"
+#include "models/deepseek v4.1 flash/embed.h"
+#include "models/deepseek v4.1 flash/linear.h"
 #include "core/gguf.h"
 
 #include <cmath>

@@ -1,8 +1,8 @@
 /**
  * V4.1第0层q_lora投影验证。
  */
-#include "models/deepseek41/embed.h"
-#include "models/deepseek41/linear.h"
+#include "models/deepseek v4.1 flash/embed.h"
+#include "models/deepseek v4.1 flash/linear.h"
 #include "core/gguf.h"
 
 #include <cmath>

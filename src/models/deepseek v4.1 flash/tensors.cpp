@@ -1,7 +1,7 @@
 /**
  * DeepSeek-V4.1-Flash-1017张量索引实现。
  */
-#include "models/deepseek41/tensors.h"
+#include "models/deepseek v4.1 flash/tensors.h"
 
 #include <stdexcept>
 #include <string>

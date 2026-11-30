@@ -1,7 +1,7 @@
 /**
  * V4.1配置读取测试。
  */
-#include "models/deepseek41/config.h"
+#include "models/deepseek v4.1 flash/config.h"
 #include "core/gguf.h"
 
 #include <cassert>

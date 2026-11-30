@@ -1,8 +1,8 @@
 /**
  * V4.1第0层完整计算测试。
  */
-#include "models/deepseek41/layer.h"
-#include "models/deepseek41/engram.h"
+#include "models/deepseek v4.1 flash/layer.h"
+#include "models/deepseek v4.1 flash/engram.h"
 #include "core/gguf.h"
 
 #include <cmath>

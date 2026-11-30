@@ -1,7 +1,7 @@
 /**
  * V4.1真实权重前向测试。
  */
-#include "models/deepseek41/layer.h"
+#include "models/deepseek v4.1 flash/layer.h"
 #include "core/gguf.h"
 
 #include <algorithm>

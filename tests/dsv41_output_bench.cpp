@@ -1,9 +1,9 @@
 /**
  * 输出层 CPU/GPU 投影基准。
  */
-#include "models/deepseek41/config.h"
-#include "models/deepseek41/gpu.h"
-#include "models/deepseek41/linear.h"
+#include "models/deepseek v4.1 flash/config.h"
+#include "models/deepseek v4.1 flash/gpu.h"
+#include "models/deepseek v4.1 flash/linear.h"
 
 #include <chrono>
 #include <cmath>

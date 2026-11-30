@@ -1,7 +1,7 @@
 /**
  * V4.1单token线性层与归一化实现。
  */
-#include "models/deepseek41/linear.h"
+#include "models/deepseek v4.1 flash/linear.h"
 
 #include "ops/iq_quant.h"
 

@@ -1,8 +1,8 @@
 /**
  * V4.1张量索引测试。
  */
-#include "models/deepseek41/config.h"
-#include "models/deepseek41/tensors.h"
+#include "models/deepseek v4.1 flash/config.h"
+#include "models/deepseek v4.1 flash/tensors.h"
 #include "core/gguf.h"
 
 #include <cassert>

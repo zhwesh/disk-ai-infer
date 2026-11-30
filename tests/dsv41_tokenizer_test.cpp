@@ -1,7 +1,7 @@
 /**
  * DeepSeek-V4.1分词器测试。
  */
-#include "models/deepseek41/tokenizer.h"
+#include "models/deepseek v4.1 flash/tokenizer.h"
 
 #include <cstdio>
 #include <string>

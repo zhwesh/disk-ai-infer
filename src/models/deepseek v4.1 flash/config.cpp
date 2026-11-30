@@ -1,7 +1,7 @@
 /**
  * DeepSeek-V4.1-Flash-1017配置读取。
  */
-#include "models/deepseek41/config.h"
+#include "models/deepseek v4.1 flash/config.h"
 
 #include <algorithm>
 #include <cstdlib>

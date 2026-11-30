@@ -1,9 +1,9 @@
 /**
  * V4.1模型实现。
  */
-#include "models/deepseek41/model.h"
+#include "models/deepseek v4.1 flash/model.h"
 
-#include "models/deepseek41/engram.h"
+#include "models/deepseek v4.1 flash/engram.h"
 
 #include <cstdio>
 #include <cstdlib>

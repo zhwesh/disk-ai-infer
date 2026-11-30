@@ -27,34 +27,34 @@ build_gxx() {
 
 CORE=(
   "$ROOT/src/core/gguf.cpp"
-  "$ROOT/src/models/deepseek41/config.cpp"
-  "$ROOT/src/models/deepseek41/embed.cpp"
-  "$ROOT/src/models/deepseek41/linear.cpp"
-  "$ROOT/src/models/deepseek41/layer.cpp"
-  "$ROOT/src/models/deepseek41/gpu.cu"
-  "$ROOT/src/models/deepseek41/attn.cu"
-  "$ROOT/src/models/deepseek41/engram.cpp"
+  "$ROOT/src/models/deepseek v4.1 flash/config.cpp"
+  "$ROOT/src/models/deepseek v4.1 flash/embed.cpp"
+  "$ROOT/src/models/deepseek v4.1 flash/linear.cpp"
+  "$ROOT/src/models/deepseek v4.1 flash/layer.cpp"
+  "$ROOT/src/models/deepseek v4.1 flash/gpu.cu"
+  "$ROOT/src/models/deepseek v4.1 flash/attn.cu"
+  "$ROOT/src/models/deepseek v4.1 flash/engram.cpp"
   "$ROOT/src/ops/iq_quant.cu"
 )
 
 RUNTIME=(
   "$ROOT/src/runtime/model.cpp"
   "$ROOT/src/runtime/sampler.cpp"
-  "$ROOT/src/models/deepseek41/model.cpp"
-  "$ROOT/src/models/deepseek41/template.cpp"
+  "$ROOT/src/models/deepseek v4.1 flash/model.cpp"
+  "$ROOT/src/models/deepseek v4.1 flash/template.cpp"
 )
 
 build_nvcc dsv41 \
   "$ROOT/src/app/main.cpp" \
   "${CORE[@]}" \
   "${RUNTIME[@]}" \
-  "$ROOT/src/models/deepseek41/tokenizer.cpp"
+  "$ROOT/src/models/deepseek v4.1 flash/tokenizer.cpp"
 
 build_nvcc dsv41-chat \
   "$ROOT/src/app/chat.cpp" \
   "${CORE[@]}" \
   "${RUNTIME[@]}" \
-  "$ROOT/src/models/deepseek41/tokenizer.cpp" \
+  "$ROOT/src/models/deepseek v4.1 flash/tokenizer.cpp" \
   -lreadline
 
 build_gxx gguf-test \
@@ -63,13 +63,13 @@ build_gxx gguf-test \
 
 build_nvcc dsv41-config-test \
   "$ROOT/src/core/gguf.cpp" \
-  "$ROOT/src/models/deepseek41/config.cpp" \
+  "$ROOT/src/models/deepseek v4.1 flash/config.cpp" \
   "$ROOT/tests/dsv41_config_test.cpp"
 
 build_nvcc dsv41-tensor-test \
   "$ROOT/src/core/gguf.cpp" \
-  "$ROOT/src/models/deepseek41/config.cpp" \
-  "$ROOT/src/models/deepseek41/tensors.cpp" \
+  "$ROOT/src/models/deepseek v4.1 flash/config.cpp" \
+  "$ROOT/src/models/deepseek v4.1 flash/tensors.cpp" \
   "$ROOT/tests/dsv41_tensor_test.cpp"
 
 build_gxx dump-tokenizer \
@@ -78,27 +78,27 @@ build_gxx dump-tokenizer \
 
 build_gxx dsv41-tokenizer-test \
   "$ROOT/src/core/gguf.cpp" \
-  "$ROOT/src/models/deepseek41/tokenizer.cpp" \
+  "$ROOT/src/models/deepseek v4.1 flash/tokenizer.cpp" \
   "$ROOT/tests/dsv41_tokenizer_test.cpp"
 
 build_nvcc dsv41-embed-test \
   "$ROOT/src/core/gguf.cpp" \
-  "$ROOT/src/models/deepseek41/config.cpp" \
-  "$ROOT/src/models/deepseek41/embed.cpp" \
+  "$ROOT/src/models/deepseek v4.1 flash/config.cpp" \
+  "$ROOT/src/models/deepseek v4.1 flash/embed.cpp" \
   "$ROOT/src/ops/iq_quant.cu" \
   "$ROOT/tests/dsv41_embed_test.cu"
 
 build_nvcc dsv41-output-bench \
   "$ROOT/src/core/gguf.cpp" \
-  "$ROOT/src/models/deepseek41/config.cpp" \
-  "$ROOT/src/models/deepseek41/linear.cpp" \
-  "$ROOT/src/models/deepseek41/gpu.cu" \
-  "$ROOT/src/models/deepseek41/attn.cu" \
+  "$ROOT/src/models/deepseek v4.1 flash/config.cpp" \
+  "$ROOT/src/models/deepseek v4.1 flash/linear.cpp" \
+  "$ROOT/src/models/deepseek v4.1 flash/gpu.cu" \
+  "$ROOT/src/models/deepseek v4.1 flash/attn.cu" \
   "$ROOT/src/ops/iq_quant.cu" \
   "$ROOT/tests/dsv41_output_bench.cpp"
 
 build_nvcc dsv41-gpu-attn-test \
-  "$ROOT/src/models/deepseek41/attn.cu" \
+  "$ROOT/src/models/deepseek v4.1 flash/attn.cu" \
   "$ROOT/tests/dsv41_gpu_attn_test.cpp"
 
 build_nvcc dsv41-qproj-test \

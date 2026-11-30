@@ -4,11 +4,11 @@
 #pragma once
 
 #include "core/gguf.h"
-#include "models/deepseek41/config.h"
-#include "models/deepseek41/gpu.h"
-#include "models/deepseek41/layer.h"
-#include "models/deepseek41/template.h"
-#include "models/deepseek41/tokenizer.h"
+#include "models/deepseek v4.1 flash/config.h"
+#include "models/deepseek v4.1 flash/gpu.h"
+#include "models/deepseek v4.1 flash/layer.h"
+#include "models/deepseek v4.1 flash/template.h"
+#include "models/deepseek v4.1 flash/tokenizer.h"
 #include "runtime/model.h"
 
 #include <memory>

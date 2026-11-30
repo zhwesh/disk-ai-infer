@@ -1,7 +1,7 @@
 /**
  * V4.1对话模板实现。
  */
-#include "models/deepseek41/template.h"
+#include "models/deepseek v4.1 flash/template.h"
 
 #include <cstdio>
 

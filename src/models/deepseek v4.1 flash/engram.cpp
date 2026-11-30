@@ -2,9 +2,9 @@
 /**
  * V4.1 Engram查表与门控实现。
  */
-#include "models/deepseek41/engram.h"
+#include "models/deepseek v4.1 flash/engram.h"
 
-#include "models/deepseek41/linear.h"
+#include "models/deepseek v4.1 flash/linear.h"
 #include "ops/iq_quant.h"
 
 #include <cmath>

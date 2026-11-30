@@ -1,7 +1,7 @@
 /**
  * V4.1注意力CPU/GPU基准。
  */
-#include "models/deepseek41/attn.h"
+#include "models/deepseek v4.1 flash/attn.h"
 
 #include <cuda_runtime.h>
 

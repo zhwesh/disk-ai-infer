@@ -1,7 +1,7 @@
 /**
  * V4.1单查询头注意力CUDA实现。
  */
-#include "models/deepseek41/attn.h"
+#include "models/deepseek v4.1 flash/attn.h"
 
 #include <cuda_runtime.h>
 

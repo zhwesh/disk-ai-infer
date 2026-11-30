@@ -1,8 +1,8 @@
 /**
  * V4.1前三层单token输出测试。
  */
-#include "models/deepseek41/config.h"
-#include "models/deepseek41/layer.h"
+#include "models/deepseek v4.1 flash/config.h"
+#include "models/deepseek v4.1 flash/layer.h"
 #include "core/gguf.h"
 
 #include <cmath>
