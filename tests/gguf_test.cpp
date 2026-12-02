@@ -12,7 +12,7 @@
 namespace {
 
 const char* kDefaultDir =
-    "/media/zws/339A47C7422DA7261/model/deepseek v4.1 flash 1017";
+    "/media/zws/339A47C7422DA726/model/deepseek v4.1 flash 1017";
 
 void dump_tensor(const gguf::Model& model, const std::string& name) {
     const gguf::TensorInfo* tensor = model.find(name);
@@ -38,8 +38,8 @@ void dump_tensor(const gguf::Model& model, const std::string& name) {
 
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] : kDefaultDir;
-    const std::string model1 = dir + "/DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-00001-of-00006.gguf";
-    const std::string engramPath = dir + "/DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-00003-of-00006.gguf";
+    const std::string model1 = dir + "/DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00001-of-00008.gguf";
+    const std::string engramPath = dir + "/DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00003-of-00008.gguf";
     gguf::File first;
     first.open(model1);
     std::cout << "file=" << first.path << "\n";
@@ -50,7 +50,7 @@ int main(int argc, char** argv) {
     std::cout << "file_type=" << first.get_uint("general.file_type") << "\n";
     std::cout << "split=" << first.get_uint("split.no") << "/" << first.get_uint("split.count") << "\n";
     assert(first.get_string("general.architecture") == "deepseek41");
-    assert(first.get_uint("split.count") == 6);
+    assert(first.get_uint("split.count") == 8);
     const auto tokens = first.get_strings("tokenizer.ggml.tokens");
     const auto merges = first.get_strings("tokenizer.ggml.merges");
     std::cout << "tokenizer tokens=" << tokens.size() << " merges=" << merges.size() << "\n";
@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
     gguf::Model model;
     const int shards = model.add_shards(model1);
     std::cout << "model shards=" << shards << " tensors=" << model.tensors.size() << "\n";
-    assert(shards == 6);
+    assert(shards == 8);
     assert(model.tensors.size() == 1043);
     dump_tensor(model, "blk.0.ffn_gate_exps.weight");
     dump_tensor(model, "blk.39.ffn_down_exps.weight");

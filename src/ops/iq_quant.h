@@ -86,6 +86,27 @@ struct BlockIQ3XXS {
 static_assert(sizeof(BlockIQ3XXS) == 98, "block_iq3_xxs size");
 
 /**
+ * IQ3_S量化块。
+ */
+struct BlockIQ3S {
+    uint16_t d;         // FP16缩放
+    uint8_t qs[64];     // 码本索引
+    uint8_t qh[8];      // 高位索引
+    uint8_t signs[32];  // 符号位
+    uint8_t scales[4];  // 4位缩放
+};
+static_assert(sizeof(BlockIQ3S) == 110, "block_iq3_s size");
+
+/**
+ * MXFP4量化块。
+ */
+struct BlockMXFP4 {
+    uint8_t e;          // E8M0缩放
+    uint8_t qs[16];     // 4位码值
+};
+static_assert(sizeof(BlockMXFP4) == 17, "block_mxfp4 size");
+
+/**
  * Q6_K量化块。
  */
 struct BlockQ6K {

@@ -10,8 +10,8 @@
 
 int main(int argc, char** argv) {
     const std::string path = argc > 1 ? argv[1] :
-        "/media/zws/339A47C7422DA7261/model/deepseek v4.1 flash 1017/"
-        "DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-00001-of-00006.gguf";
+        "/media/zws/339A47C7422DA726/model/deepseek v4.1 flash 1017/"
+        "DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00001-of-00008.gguf";
     gguf::File file;
     file.open(path);
     const dsv41::Config config = dsv41::load_config(file);

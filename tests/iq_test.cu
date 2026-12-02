@@ -19,7 +19,7 @@
 namespace {
 
 const char* kDefaultDir =
-    "/media/zws/339A47C7422DA7261/model/deepseek v4.1 flash 1017";
+    "/media/zws/339A47C7422DA726/model/deepseek v4.1 flash 1017";
 
 float max_diff(const std::vector<float>& a, const std::vector<float>& b) {
     assert(a.size() == b.size());
@@ -185,7 +185,7 @@ int main(int argc, char** argv) {
         return 0;
     }
     const std::string dir = argc > 1 ? argv[1] : kDefaultDir;
-    const std::string model1 = dir + "/DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-00001-of-00006.gguf";
+    const std::string model1 = dir + "/DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00001-of-00008.gguf";
     gguf::Model model;
     const int shards = model.add_shards(model1);
     std::cout << "shards=" << shards << " tensors=" << model.tensors.size() << "\n";

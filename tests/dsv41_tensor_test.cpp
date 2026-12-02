@@ -11,9 +11,9 @@
 
 int main(int argc, char** argv) {
     const std::string dir = argc > 1 ? argv[1] :
-        "/media/zws/339A47C7422DA7261/model/deepseek v4.1 flash 1017";
-    const std::string first = dir + "/DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-00001-of-00006.gguf";
-    const std::string engramPath = dir + "/DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-00003-of-00006.gguf";
+        "/media/zws/339A47C7422DA726/model/deepseek v4.1 flash 1017";
+    const std::string first = dir + "/DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00001-of-00008.gguf";
+    const std::string engramPath = dir + "/DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00003-of-00008.gguf";
     gguf::Model model;
     model.add_shards(first);
     gguf::File engram;

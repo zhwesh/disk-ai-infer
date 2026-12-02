@@ -348,6 +348,7 @@ int main(int argc, char** argv) {
         maxNew = 1;
     }
     infer::SamplerConfig samplerConfig;
+    samplerConfig.temperature = 0.0f;   // 低比特权重贪心更稳定
     if (const char* value = std::getenv("DSV41_CHAT_TEMP")) {
         samplerConfig.temperature = static_cast<float>(std::atof(value));
     }

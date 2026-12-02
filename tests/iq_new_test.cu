@@ -32,6 +32,18 @@ void dequant_ref(uint32_t type, const void* src, float* dst, int64_t count) {
         dequantize_row_q6_K(static_cast<const block_q6_K*>(src), dst, count);
     } else if (type == 19) {
         dequantize_row_iq1_s(static_cast<const block_iq1_s*>(src), dst, count);
+    } else if (type == 16) {
+        dequantize_row_iq2_xxs(static_cast<const block_iq2_xxs*>(src), dst, count);
+    } else if (type == 17) {
+        dequantize_row_iq2_xs(static_cast<const block_iq2_xs*>(src), dst, count);
+    } else if (type == 18) {
+        dequantize_row_iq3_xxs(static_cast<const block_iq3_xxs*>(src), dst, count);
+    } else if (type == 22) {
+        dequantize_row_iq2_s(static_cast<const block_iq2_s*>(src), dst, count);
+    } else if (type == 21) {
+        dequantize_row_iq3_s(static_cast<const block_iq3_s*>(src), dst, count);
+    } else if (type == 39) {
+        dequantize_row_mxfp4(static_cast<const block_mxfp4*>(src), dst, count);
     } else {
         throw std::runtime_error("bad dequant type");
     }
@@ -166,21 +178,28 @@ int main(int argc, char** argv) {
     if (argc == 3 && std::string(argv[1]) == "--file") {
         gguf::File file;
         file.open(argv[2]);
-        const gguf::TensorInfo* q6 = file.find("blk.0.attn_q_a.weight");
-        assert(q6 != nullptr && q6->type == 14);
-        std::vector<unsigned char> raw14(210 * 4);
-        file.read_tensor(*q6, raw14.data(), raw14.size());
-        test_dequant(*q6, raw14, 14, 256 * 4);
-        test_gemv(*q6, raw14, 14, 256 * 4);
-        test_gemm(*q6, raw14, 14, 256 * 4);
-
-        const gguf::TensorInfo* iq1 = file.find("blk.0.ffn_gate_exps.weight");
-        assert(iq1 != nullptr && iq1->type == 19);
-        std::vector<unsigned char> raw19(50 * 4);
-        file.read_tensor(*iq1, raw19.data(), raw19.size());
-        test_dequant(*iq1, raw19, 19, 256 * 4);
-        test_gemv(*iq1, raw19, 19, 256 * 4);
-        test_gemm(*iq1, raw19, 19, 256 * 4);
+        const uint32_t wanted[8] = {14, 16, 17, 18, 19, 21, 22, 39};
+        const int counts[8] = {1024, 1024, 1024, 1024, 1024, 1024, 1024, 256};
+        for (int k = 0; k < 8; ++k) {
+            const uint32_t type = wanted[k];
+            const gguf::TensorInfo* found = nullptr;
+            for (const auto& t : file.tensors) {
+                if (t.type == type && t.dims.size() >= 2 && t.dims[0] >= counts[k]) {
+                    found = &t;
+                    break;
+                }
+            }
+            if (found == nullptr) {
+                std::cout << "type " << type << " not found in shard\n";
+                continue;
+            }
+            const size_t bytes = iq::block_bytes(type) * (counts[k] / iq::block_size(type));
+            std::vector<unsigned char> raw(bytes);
+            file.read_tensor(*found, raw.data(), bytes);
+            test_dequant(*found, raw, type, counts[k]);
+            test_gemv(*found, raw, type, counts[k]);
+            test_gemm(*found, raw, type, counts[k]);
+        }
         std::cout << "iq new file test ok\n";
         return 0;
     }

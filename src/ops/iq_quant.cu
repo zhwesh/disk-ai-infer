@@ -48,6 +48,13 @@ __host__ __device__ inline float half_to_float(uint16_t h) {
 /**
  * 读取小端32位。
  */
+__host__ __device__ inline float e8m0_to_fp32_half(uint8_t e) {
+    const uint32_t bits = e < 2 ? (0x00200000u << e) : (static_cast<uint32_t>(e - 1) << 23);
+    float result;
+    memcpy(&result, &bits, sizeof(result));
+    return result;
+}
+
 __host__ __device__ inline uint32_t load_u32(const uint8_t* p) {
     return static_cast<uint32_t>(p[0]) |
            (static_cast<uint32_t>(p[1]) << 8) |
@@ -299,6 +306,8 @@ __constant__ uint64_t c_iq1s_grid[2048];
 __constant__ uint8_t c_ksigns_iq2xs[128];
 __constant__ uint8_t c_kmask_iq2xs[8];
 __constant__ int8_t c_kvalues_iq4nl[16];
+__constant__ uint32_t c_iq3s_grid[512];
+__constant__ int8_t c_kvalues_fp4[16];
 
 std::once_flag g_init;
 
@@ -332,6 +341,14 @@ void copy_tables() {
         throw std::runtime_error(std::string("cudaMemcpyToSymbol失败: ") + cudaGetErrorString(err));
     }
     err = cudaMemcpyToSymbol(c_kvalues_iq4nl, kvalues_iq4nl, sizeof(kvalues_iq4nl));
+    if (err != cudaSuccess) {
+        throw std::runtime_error(std::string("cudaMemcpyToSymbol失败: ") + cudaGetErrorString(err));
+    }
+    err = cudaMemcpyToSymbol(c_iq3s_grid, iq3s_grid, sizeof(iq3s_grid));
+    if (err != cudaSuccess) {
+        throw std::runtime_error(std::string("cudaMemcpyToSymbol失败: ") + cudaGetErrorString(err));
+    }
+    err = cudaMemcpyToSymbol(c_kvalues_fp4, kvalues_fp4, sizeof(kvalues_fp4));
     if (err != cudaSuccess) {
         throw std::runtime_error(std::string("cudaMemcpyToSymbol失败: ") + cudaGetErrorString(err));
     }
@@ -560,6 +577,61 @@ __device__ __forceinline__ float dot_block<19>(const uint8_t* row, const float* 
 }
 
 template <>
+__device__ __forceinline__ float dot_block<21>(const uint8_t* row, const float* x, int blockIndex) {
+    const BlockIQ3S* block = reinterpret_cast<const BlockIQ3S*>(row) + blockIndex;
+    const float d = half_to_float(block->d);
+    const uint8_t* qs = block->qs;
+    const uint8_t* qh = block->qh;
+    const uint8_t* signs = block->signs;
+    const float* xb = x + blockIndex * kQK;
+    float acc = 0.0f;
+    for (int ib32 = 0; ib32 < kQK / 32; ib32 += 2) {
+        const float db1 = d * (1.0f + 2.0f * static_cast<float>(block->scales[ib32 / 2] & 0xF));
+        const float db2 = d * (1.0f + 2.0f * static_cast<float>(block->scales[ib32 / 2] >> 4));
+        for (int l = 0; l < 4; ++l) {
+            const uint32_t g1 = c_iq3s_grid[qs[2 * l] | ((qh[0] << (8 - 2 * l)) & 256)];
+            const uint32_t g2 = c_iq3s_grid[qs[2 * l + 1] | ((qh[0] << (7 - 2 * l)) & 256)];
+            for (int j = 0; j < 4; ++j) {
+                const float s1 = (signs[l] & c_kmask_iq2xs[j]) ? -1.0f : 1.0f;
+                const float s2 = (signs[l] & c_kmask_iq2xs[j + 4]) ? -1.0f : 1.0f;
+                acc += db1 * static_cast<float>((g1 >> (8 * j)) & 0xFF) * s1 * xb[l * 8 + j];
+                acc += db1 * static_cast<float>((g2 >> (8 * j)) & 0xFF) * s2 * xb[l * 8 + j + 4];
+            }
+        }
+        qs += 8;
+        signs += 4;
+        for (int l = 0; l < 4; ++l) {
+            const uint32_t g1 = c_iq3s_grid[qs[2 * l] | ((qh[1] << (8 - 2 * l)) & 256)];
+            const uint32_t g2 = c_iq3s_grid[qs[2 * l + 1] | ((qh[1] << (7 - 2 * l)) & 256)];
+            for (int j = 0; j < 4; ++j) {
+                const float s1 = (signs[l] & c_kmask_iq2xs[j]) ? -1.0f : 1.0f;
+                const float s2 = (signs[l] & c_kmask_iq2xs[j + 4]) ? -1.0f : 1.0f;
+                acc += db2 * static_cast<float>((g1 >> (8 * j)) & 0xFF) * s1 * xb[32 + l * 8 + j];
+                acc += db2 * static_cast<float>((g2 >> (8 * j)) & 0xFF) * s2 * xb[32 + l * 8 + j + 4];
+            }
+        }
+        qs += 8;
+        signs += 4;
+        qh += 2;
+        xb += 64;
+    }
+    return acc;
+}
+
+template <>
+__device__ __forceinline__ float dot_block<39>(const uint8_t* row, const float* x, int blockIndex) {
+    const BlockMXFP4* block = reinterpret_cast<const BlockMXFP4*>(row) + blockIndex;
+    const float d = e8m0_to_fp32_half(block->e);
+    const float* xb = x + blockIndex * 32;
+    float acc = 0.0f;
+    for (int j = 0; j < 16; ++j) {
+        acc += static_cast<float>(c_kvalues_fp4[block->qs[j] & 0xF]) * d * xb[j];
+        acc += static_cast<float>(c_kvalues_fp4[block->qs[j] >> 4]) * d * xb[j + 16];
+    }
+    return acc;
+}
+
+template <>
 __device__ __forceinline__ float dot_block<13>(const uint8_t* row, const float* x, int blockIndex) {
     const BlockQ5K* block = reinterpret_cast<const BlockQ5K*>(row) + blockIndex;
     const float d = half_to_float(block->d);
@@ -632,13 +704,23 @@ __device__ __forceinline__ float warp_sum(float v) {
  * @returns 无
  */
 __host__ __device__ constexpr int block_bytes_const(int t) {
-    return t == 114 ? 224 : (t == 16 ? 66 : (t == 17 ? 74 : (t == 18 ? 98 : (t == 22 ? 82 : (t == 13 ? 176 : (t == 14 ? 210 : (t == 19 ? 50 : (t == 8 ? 34 : 18))))))));
+    return t == 114 ? 224 :
+           t == 39 ? 17 :
+           t == 21 ? 110 :
+           t == 16 ? 66 :
+           t == 17 ? 74 :
+           t == 18 ? 98 :
+           t == 22 ? 82 :
+           t == 13 ? 176 :
+           t == 14 ? 210 :
+           t == 19 ? 50 :
+           t == 8 ? 34 : 18;
 }
 
 template <uint32_t TYPE, int R>
 __global__ void gemv_packed_kernel(const uint8_t* weights, const float* x, float* y,
                                    int rows, int cols) {
-    constexpr int kBlock = (TYPE == 20) ? kQK4 : ((TYPE == 8) ? 32 : kQK);
+    constexpr int kBlock = (TYPE == 20 || TYPE == 39) ? kQK4 : ((TYPE == 8) ? 32 : kQK);
     constexpr int kBytes = block_bytes_const(TYPE);
     const int lane = threadIdx.x & 31;
     const int warp = threadIdx.x >> 5;
@@ -673,7 +755,7 @@ __global__ void gemv_packed_kernel(const uint8_t* weights, const float* x, float
 template <int TYPE>
 __global__ void gemv_warp_kernel(const uint8_t* weights, const float* x, float* y,
                                  int rows, int cols) {
-    constexpr int kBlock = (TYPE == 20) ? kQK4 : ((TYPE == 8) ? 32 : kQK);
+    constexpr int kBlock = (TYPE == 20 || TYPE == 39) ? kQK4 : ((TYPE == 8) ? 32 : kQK);
     constexpr int kBytes = block_bytes_const(TYPE);
     const int lane = threadIdx.x & 31;
     const int row = (blockIdx.x * blockDim.x + threadIdx.x) >> 5;
@@ -705,7 +787,7 @@ template <int TYPE>
 __global__ void gemv_experts_warp_kernel(const uint8_t* const* weights,
                                          const float* const* xs, float* y,
                                          int rows, int cols) {
-    constexpr int kBlock = (TYPE == 20) ? kQK4 : ((TYPE == 8) ? 32 : kQK);
+    constexpr int kBlock = (TYPE == 20 || TYPE == 39) ? kQK4 : ((TYPE == 8) ? 32 : kQK);
     constexpr int kBytes = block_bytes_const(TYPE);
     const int lane = threadIdx.x & 31;
     const int row = (blockIdx.x * blockDim.x + threadIdx.x) >> 5;
@@ -738,7 +820,7 @@ __global__ void gemv_experts_warp_kernel(const uint8_t* const* weights,
 template <int TYPE>
 __global__ void gemm_warp_kernel(const uint8_t* weights, const float* x, float* y,
                                  int rows, int cols) {
-    constexpr int kBlock = (TYPE == 20) ? kQK4 : ((TYPE == 8) ? 32 : kQK);
+    constexpr int kBlock = (TYPE == 20 || TYPE == 39) ? kQK4 : ((TYPE == 8) ? 32 : kQK);
     constexpr int kBytes = block_bytes_const(TYPE);
     const int lane = threadIdx.x & 31;
     const int row = (blockIdx.x * blockDim.x + threadIdx.x) >> 5;
@@ -776,6 +858,12 @@ int block_size(uint32_t type) {
     }
     if (type == 20) {
         return kQK4;
+    }
+    if (type == 21) {
+        return kQK;
+    }
+    if (type == 39) {
+        return 32;
     }
     throw std::runtime_error("不支持的量化类型: " + std::to_string(type));
 }
@@ -817,6 +905,12 @@ size_t block_bytes(uint32_t type) {
     if (type == 20) {
         return sizeof(BlockIQ4NL);
     }
+    if (type == 21) {
+        return sizeof(BlockIQ3S);
+    }
+    if (type == 39) {
+        return sizeof(BlockMXFP4);
+    }
     throw std::runtime_error("不支持的IQ量化类型: " + std::to_string(type));
 }
 
@@ -826,6 +920,62 @@ size_t row_bytes(uint32_t type, int cols) {
         throw std::runtime_error("量化行宽非法");
     }
     return static_cast<size_t>(cols / bs) * block_bytes(type);
+}
+
+void dequant_iq3s_cpu(const uint8_t* src, float* dst, int64_t count) {
+    const int64_t nb = count / kQK;
+    const BlockIQ3S* blocks = reinterpret_cast<const BlockIQ3S*>(src);
+    for (int64_t i = 0; i < nb; ++i) {
+        const BlockIQ3S& b = blocks[i];
+        const float d = half_to_float(b.d);
+        const uint8_t* qs = b.qs;
+        const uint8_t* qh = b.qh;
+        const uint8_t* signs = b.signs;
+        for (int ib32 = 0; ib32 < kQK / 32; ib32 += 2) {
+            const float db1 = d * (1.0f + 2.0f * static_cast<float>(b.scales[ib32 / 2] & 0xF));
+            const float db2 = d * (1.0f + 2.0f * static_cast<float>(b.scales[ib32 / 2] >> 4));
+            for (int l = 0; l < 4; ++l) {
+                const uint32_t g1 = iq3s_grid[qs[2 * l] | ((qh[0] << (8 - 2 * l)) & 256)];
+                const uint32_t g2 = iq3s_grid[qs[2 * l + 1] | ((qh[0] << (7 - 2 * l)) & 256)];
+                for (int j = 0; j < 4; ++j) {
+                    const float s1 = (signs[l] & kmask_iq2xs[j]) ? -1.0f : 1.0f;
+                    const float s2 = (signs[l] & kmask_iq2xs[j + 4]) ? -1.0f : 1.0f;
+                    dst[ib32 * 32 + l * 8 + j] = db1 * static_cast<float>((g1 >> (8 * j)) & 0xFF) * s1;
+                    dst[ib32 * 32 + l * 8 + j + 4] = db1 * static_cast<float>((g2 >> (8 * j)) & 0xFF) * s2;
+                }
+            }
+            qs += 8;
+            signs += 4;
+            for (int l = 0; l < 4; ++l) {
+                const uint32_t g1 = iq3s_grid[qs[2 * l] | ((qh[1] << (8 - 2 * l)) & 256)];
+                const uint32_t g2 = iq3s_grid[qs[2 * l + 1] | ((qh[1] << (7 - 2 * l)) & 256)];
+                for (int j = 0; j < 4; ++j) {
+                    const float s1 = (signs[l] & kmask_iq2xs[j]) ? -1.0f : 1.0f;
+                    const float s2 = (signs[l] & kmask_iq2xs[j + 4]) ? -1.0f : 1.0f;
+                    dst[(ib32 + 1) * 32 + l * 8 + j] = db2 * static_cast<float>((g1 >> (8 * j)) & 0xFF) * s1;
+                    dst[(ib32 + 1) * 32 + l * 8 + j + 4] = db2 * static_cast<float>((g2 >> (8 * j)) & 0xFF) * s2;
+                }
+            }
+            qs += 8;
+            signs += 4;
+            qh += 2;
+        }
+        dst += kQK;
+    }
+}
+
+void dequant_mxfp4_cpu(const uint8_t* src, float* dst, int64_t count) {
+    const int64_t nb = count / 32;
+    const BlockMXFP4* blocks = reinterpret_cast<const BlockMXFP4*>(src);
+    for (int64_t i = 0; i < nb; ++i) {
+        const BlockMXFP4& b = blocks[i];
+        const float d = e8m0_to_fp32_half(b.e);
+        for (int j = 0; j < 16; ++j) {
+            dst[j] = static_cast<float>(kvalues_fp4[b.qs[j] & 0xF]) * d;
+            dst[j + 16] = static_cast<float>(kvalues_fp4[b.qs[j] >> 4]) * d;
+        }
+        dst += 32;
+    }
 }
 
 void dequantize_cpu(uint32_t type, const void* src, float* dst, int64_t count) {
@@ -901,6 +1051,20 @@ void dequantize_cpu(uint32_t type, const void* src, float* dst, int64_t count) {
         dequant_iq4_nl_cpu(p, dst, count);
         return;
     }
+    if (type == 21) {
+        if (count % kQK != 0) {
+            throw std::runtime_error("IQ3_S元素数非法");
+        }
+        dequant_iq3s_cpu(p, dst, count);
+        return;
+    }
+    if (type == 39) {
+        if (count % 32 != 0) {
+            throw std::runtime_error("MXFP4元素数非法");
+        }
+        dequant_mxfp4_cpu(p, dst, count);
+        return;
+    }
     throw std::runtime_error("不支持的IQ量化类型: " + std::to_string(type));
 }
 
@@ -928,9 +1092,11 @@ void gemv(uint32_t type, const void* weights, const float* x, float* y,
     init();
     const uint8_t* w = static_cast<const uint8_t*>(weights);
     const int threads = 32 * kGemvWarps;
-    const int qBlocks = (cols % kQK == 0) ? cols / kQK : 1;
-    if (qBlocks <= 6 && (type == 114 || type == 14 || type == 13 || type == 8 ||
-                         type == 19 || type == 20 || type == 22)) {
+    const int elemBlock = (type == 8 || type == 20 || type == 39) ? 32 : kQK;
+    const int packedBlocks = (cols % elemBlock == 0) ? cols / elemBlock : 0;
+    const bool packedType = (type == 114 || type == 14 || type == 13 || type == 19 ||
+                             type == 21 || type == 22);
+    if (packedType && packedBlocks > 0 && packedBlocks * 6 <= 32) {
         const int packedRows = 6 * kGemvWarps;
         const dim3 pblocks((rows + packedRows - 1) / packedRows);
 #define LAUNCH_PACKED(T) \
@@ -941,7 +1107,7 @@ void gemv(uint32_t type, const void* weights, const float* x, float* y,
         else if (type == 13) { LAUNCH_PACKED(13); }
         else if (type == 8) { LAUNCH_PACKED(8); }
         else if (type == 19) { LAUNCH_PACKED(19); }
-        else if (type == 20) { LAUNCH_PACKED(20); }
+        else if (type == 21) { LAUNCH_PACKED(21); }
         else { LAUNCH_PACKED(22); }
 #undef LAUNCH_PACKED
         cudaError_t perr = cudaGetLastError();
@@ -971,6 +1137,10 @@ void gemv(uint32_t type, const void* weights, const float* x, float* y,
         gemv_warp_kernel<19><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
     } else if (type == 8) {
         gemv_warp_kernel<8><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
+    } else if (type == 21) {
+        gemv_warp_kernel<21><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
+    } else if (type == 39) {
+        gemv_warp_kernel<39><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
     } else if (type == 20) {
         gemv_warp_kernel<20><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
     } else {
@@ -1039,6 +1209,10 @@ void gemv_experts(uint32_t type, const void* const* weights, const float* const*
         gemv_experts_warp_kernel<19><<<blocks, threads, 0, stream>>>(wDev, xDev, yDev, rows, cols);
     } else if (type == 8) {
         gemv_experts_warp_kernel<8><<<blocks, threads, 0, stream>>>(wDev, xDev, yDev, rows, cols);
+    } else if (type == 21) {
+        gemv_experts_warp_kernel<21><<<blocks, threads, 0, stream>>>(wDev, xDev, yDev, rows, cols);
+    } else if (type == 39) {
+        gemv_experts_warp_kernel<39><<<blocks, threads, 0, stream>>>(wDev, xDev, yDev, rows, cols);
     } else if (type == 20) {
         gemv_experts_warp_kernel<20><<<blocks, threads, 0, stream>>>(wDev, xDev, yDev, rows, cols);
     } else {
@@ -1076,6 +1250,10 @@ void gemm(uint32_t type, const void* weights, const float* x, float* y,
         gemm_warp_kernel<19><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
     } else if (type == 8) {
         gemm_warp_kernel<8><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
+    } else if (type == 21) {
+        gemm_warp_kernel<21><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
+    } else if (type == 39) {
+        gemm_warp_kernel<39><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
     } else if (type == 20) {
         gemm_warp_kernel<20><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
     } else {

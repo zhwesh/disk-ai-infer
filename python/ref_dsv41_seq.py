@@ -47,7 +47,7 @@ SINKHORN_ITERATIONS = 20
 EPS = 1e-6
 SCORE_LIMIT = 20.0
 UINT64_MASK = (1 << 64) - 1
-DEFAULT_MODEL_DIR = ('/media/zws/339A47C7422DA7261/model/'
+DEFAULT_MODEL_DIR = ('/media/zws/339A47C7422DA726/model/'
                      'deepseek v4.1 flash 1017')
 
 

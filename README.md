@@ -96,7 +96,7 @@ disk-ai-infer/
 模型路径：
 
 ```bash
-M="/media/zws/339A47C7422DA7261/model/deepseek v4.1 flash 1017"
+M="/media/zws/339A47C7422DA726/model/deepseek v4.1 flash 1017"
 S="$M/DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-00001-of-00006.gguf"
 E="$M/DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-00003-of-00006.gguf"
 ```

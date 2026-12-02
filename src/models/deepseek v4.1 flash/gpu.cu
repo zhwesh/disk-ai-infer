@@ -241,7 +241,9 @@ bool gpu_linear(GpuTensorCache& cache, const gguf::Model& model,
     if (detailed) {
         gAcqMs[name] += std::chrono::duration<double, std::milli>(t1 - t0).count();
     }
-    if (type != 13 && type != 8 && type != 14 && type != 19 && type != iq::kQ6KPaddedType) {
+    if (type != 13 && type != 8 && type != 14 && type != 16 && type != 17 &&
+        type != 18 && type != 19 && type != 20 && type != 21 && type != 22 &&
+        type != 39 && type != iq::kQ6KPaddedType) {
         return false;
     }
     if (x.size() != static_cast<size_t>(cols)) {
@@ -291,7 +293,9 @@ bool gpu_linear_grouped(GpuTensorCache& cache, const gguf::Model& model,
         !cache.acquire(model, name, weights, bytes, type, rows, cols)) {
         return false;
     }
-    if (type != 13 && type != 8 && type != 14 && type != 19 && type != iq::kQ6KPaddedType) {
+    if (type != 13 && type != 8 && type != 14 && type != 16 && type != 17 &&
+        type != 18 && type != 19 && type != 20 && type != 21 && type != 22 &&
+        type != 39 && type != iq::kQ6KPaddedType) {
         return false;
     }
     if (x.size() != static_cast<size_t>(cols) * static_cast<size_t>(groups) ||
