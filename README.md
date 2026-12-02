@@ -2,7 +2,7 @@
 
 ## 一、项目说明
 
-本项目实现DeepSeek-V4.1-Flash-1017的磁盘—主机内存—显存三级推理框架。模型为6个GGUF分片，合计250.4GB，推理过程保持只读。当前聊天权重为`DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M`。项目已删除旧小模型相关代码、配置、权重与测试，仅保留V4.1路径。
+本项目实现DeepSeek-V4.1-Flash-1017的磁盘—主机内存—显存三级推理框架。模型为8个GGUF分片，合计334.8GB，推理过程保持只读。当前聊天权重为`DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K`。项目已删除旧小模型相关代码、配置、权重与测试，仅保留V4.1路径。
 
 当前实现覆盖GGUF加载、IQ量化算子、V4.1前向、默认GPU显存缓存、端到端文本生成、终端多轮对话与独立Python参考验证。推理入口为`bin/dsv41`，终端对话入口为`bin/dsv41-chat`。
 
@@ -18,9 +18,9 @@
 
 | 项目 | 内容 |
 |---|---|
-| 模型 | DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M，40层、384专家、top-6、q_lora1280、o_lora1024、CSA/indexer、PLE、YaRN |
-| 权重 | 6个分片、1043个张量，合计250.4GB；Engram表为第3分片，形状256×768022850 |
-| 量化类型 | IQ1_S、Q6_K、Q8_0、IQ2_XXS、IQ2_XS、IQ2_S、Q5_K、IQ4_NL、BF16、F32 |
+| 模型 | DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K，40层、384专家、top-6、q_lora1280、o_lora1024、CSA/indexer、PLE、YaRN |
+| 权重 | 8个分片、1043个张量，合计334.8GB；Engram表为第3分片（Q5_K），形状256×768022850 |
+| 量化类型 | Q8_0、Q6_K、IQ3_XXS、IQ3_S、IQ2_XS、IQ2_XXS、IQ2_S、MXFP4、Q5_K、BF16、F32 |
 | 默认计算 | GPU；indexer与部分逐元素在CPU |
 | 默认显存缓存 | 专家4736MB、attention4224MB、张量1728MB、output640MB、Engram256MB，合计11584MB（约11.31GB） |
 | 生成 | 旧base：France→`Paris.`、Germany→`Berlin. It is`、Japan→` Tokyo. Tokyo`；新聊天权重对齐后12 token输出Engram关`你好！很高兴认识你！我是通义名，一个`、Engram开`你好！很高兴认识你！我是 **DeepSe` |
@@ -32,7 +32,7 @@
 ## 三、功能
 
 1. GGUF v3解析：文件头、metadata、字符串、数组、张量表、6分片合并、tokenizer与Engram表。
-2. 量化算子：IQ1_S、Q6_K、Q5_K、Q8_0、5类IQ的CPU反量化、CUDA GEMV与批量GEMM；BF16与F32的CPU反量化。
+2. 量化算子：Q6_K、IQ1_S、IQ3_S、MXFP4、Q5_K、Q8_0、5类IQ的CPU反量化、CUDA GEMV与批量GEMM；BF16与F32的CPU反量化。
 3. V4.1结构：超连接、Sinkhorn、q_lora、sink attention、grouped output_lora、NEOX RoPE、NEOX YaRN、源层压缩行、压缩注意力、indexer top-k、candidate块选择、MoE top-6、共享专家与Engram。
 4. 显存缓存：路由专家切片、共享专家完整张量、attention张量、输出层与Engram投影；独立LRU缓存。
 5. 文本生成：GPT2字节级BPE、BOS起始、自回归采样、EOS停止。
@@ -42,7 +42,7 @@
 ## 四、架构
 
 ```text
-USB HDD：6个分片（250.4GB，只读）
+USB HDD：8个分片（334.8GB，只读）
    │ gguf::File::read_at（O_RDONLY）
    ▼
 主机内存：张量读取、反量化、CPU参考路径
@@ -97,8 +97,8 @@ disk-ai-infer/
 
 ```bash
 M="/media/zws/339A47C7422DA726/model/deepseek v4.1 flash 1017"
-S="$M/DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-00001-of-00006.gguf"
-E="$M/DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-00003-of-00006.gguf"
+S="$M/DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00001-of-00008.gguf"
+E="$M/DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00003-of-00008.gguf"
 ```
 
 生成：
@@ -193,7 +193,7 @@ indexer端到端：CPU 11.171s，GPU 104.406s（热缓存）与109.279s（冷缓
 7. 当前不使用CUDA Graph。
 8. 未实现多盘放置与NVMe/HDD分层。
 9. 官方对激活模拟fp8/fp4量化，本项目未实现。
-10. 2.67bpw量化在32 token生成中仍出现异常片段；多轮通过持久KV状态延续、第二轮仍以问候开头；thinking模式无NaN但输出为`用户说：...`的元文本。
+10. 3.58bpw-Q2_K在12 token贪心输出为`你好！我是DeepSe\nSeephemeral，一个`，32 token仍出现`我是你的名字是`类异常；Engram开启与关闭均可用，先前的崩坏输出来自temperature=1.0采样，默认已改为贪心。
 
 ## 十、后续计划
 
@@ -204,3 +204,11 @@ indexer端到端：CPU 11.171s，GPU 104.406s（热缓存）与109.279s（冷缓
 5. 度量TTFT、TPOT、tok/s、磁盘读取、H2D、缓存命中与显存占用。
 
 详细设计见[docs/design.md](docs/design.md)，优化计划见[docs/optimization.md](docs/optimization.md)。
+
+## 2026-12-02 模型切换
+
+- 权重切换为`DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K`：8个分片、1043张量、334.8GB，Engram表为第3分片Q5_K 135.17GB。
+- 新增IQ3_S（type 21，110字节/256）与MXFP4（type 39，17字节/32）的反量化、GEMV、GEMM与CPU反量化；反量化结果与ggml逐位一致。
+- 数据完整性：00001/00002/00004/00005/00008分片SHA256与上游一致；稠密GEMV与CPU一致；token 671嵌入与gguf-py逐位一致。
+- 端到端（France提示）：Engram开argmax输出` Paris. The capital of France`（512.3s、I/O 57.5GB），Engram关` Paris. Paris is the capital`（1251.5s、I/O 56.8GB）。
+- 贪心对话（Engram开，10提示+12生成）：首token`你好`logit 31.14，输出`你好！我是DeepSe\nSeephemeral，一个`，17分11秒、首token 7分48秒、缓存87.5%。
