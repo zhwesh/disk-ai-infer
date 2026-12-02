@@ -525,6 +525,21 @@ int main(int argc, char** argv) {
                        ? infer::sampleToken(logits, samplerConfig, rng)
                        : infer::sampleTokenWithoutEos(logits, samplerConfig, rng);
             nextLogit = logits.empty() ? 0.0f : logits[static_cast<size_t>(next)];
+            if (std::getenv("DSV41_CHAT_DEBUG") != nullptr && !logits.empty()) {
+                std::vector<int> order(logits.size());
+                for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
+                std::partial_sort(order.begin(), order.begin() + 5, order.end(),
+                                  [&](int a, int b) { return logits[a] > logits[b]; });
+                std::fprintf(stderr, "step pos=%d next=%d(%s) logit=%.4f top5:", pos, next,
+                             tokenizer.decode({next}).c_str(), nextLogit);
+                for (int i = 0; i < 5; ++i) {
+                    const int id = order[i];
+                    std::fprintf(stderr, " %d(%s)=%.4f", id,
+                                 tokenizer.decode({id}).c_str(), logits[id]);
+                }
+                std::fprintf(stderr, " e4374=%.4f e1465=%.4f e201=%.4f\n",
+                             logits[4374], logits[1465], logits[201]);
+            }
         }
         if (!failed && pos < maxContext) {
             std::vector<float> logits;
@@ -533,6 +548,13 @@ int main(int argc, char** argv) {
             } else {
                 ++pos;
             }
+        }
+        if (std::getenv("DSV41_CHAT_IDS")) {
+            std::printf("ids:");
+            for (int id : output) {
+                std::printf(" %d", id);
+            }
+            std::printf("\n");
         }
         const auto turnEnd = std::chrono::steady_clock::now();
         progress.stop();

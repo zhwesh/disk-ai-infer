@@ -469,7 +469,7 @@ bool compute_indexer(const gguf::Model& model, const std::string& prefix,
     const float scale = 1.0f / std::sqrt(static_cast<float>(config.idxDim * config.idxHead));
     std::vector<std::pair<float, int>> scored;
     for (int c = 0; c < static_cast<int>(comp.size()); ++c) {
-        if (comp[c].endPos >= pos || comp[c].ik.size() != static_cast<size_t>(config.idxDim)) {
+        if (comp[c].endPos > pos || comp[c].ik.size() != static_cast<size_t>(config.idxDim)) {
             continue;
         }
         double score = 0.0;

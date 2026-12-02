@@ -268,6 +268,12 @@ bool apply_engram(const gguf::Model& model, const gguf::File& engram,
         const float mag = std::sqrt(std::max(std::fabs(static_cast<float>(dot)), 1e-6f));
         const float sign = dot < 0.0f ? -1.0f : 1.0f;
         const float g = 1.0f / (1.0f + std::exp(-mag * sign));
+        if (std::getenv("DSV41_ENGRAM_DBG") != nullptr) {
+            double vn = 0.0;
+            for (int i = 0; i < kHidden; ++i) vn += static_cast<double>(value[i]) * value[i];
+            std::fprintf(stderr, "engram layer=%d token=%d pos_unknown s=%d dot=%.6g g=%.6f |value|=%.6g\n",
+                         layer, token, s, dot, g, std::sqrt(vn / kHidden));
+        }
         for (int i = 0; i < kHidden; ++i) {
             streams[s][i] += g * value[i];
         }
