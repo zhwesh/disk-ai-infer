@@ -23,7 +23,7 @@
 | 量化类型 | Q8_0、Q6_K、IQ3_XXS、IQ3_S、IQ2_XS、IQ2_XXS、IQ2_S、MXFP4、Q5_K、BF16、F32 |
 | 默认计算 | GPU；indexer与部分逐元素在CPU |
 | 默认显存缓存 | 专家4736MB、attention4224MB、张量1728MB、output640MB、Engram256MB，合计11584MB（约11.31GB） |
-| 生成 | 旧base：France→`Paris.`、Germany→`Berlin. It is`、Japan→` Tokyo. Tokyo`；新聊天权重对齐后12 token输出Engram关`你好！很高兴认识你！我是通义名，一个`、Engram开`你好！很高兴认识你！我是 **DeepSe` |
+| 生成 | 旧base：France→`Paris.`、Germany→`Berlin. It is`、Japan→` Tokyo. Tokyo`；3.58bpw-Q2_K在Engram关闭、RoPE修正后32 token输出`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片` |
 | 终端对话 | `bin/dsv41-chat`、`chat.sh`与`configs/chat.conf`；Readline UTF-8、计时、token、tok/s与缓存统计 |
 | 性能 | 旧base 1token 11.0–11.2s；新聊天权重France续写12token 775.911s（修复前）；对齐attention后GPU 12token Engram关12分27秒、首token 5分27秒，Engram开16分29秒、首token 6分42秒；2026-11-27扩大attention显存缓存并关闭内核预读后，12token Engram关10分22秒、首token 3分45秒（缓存86.6%、专家76.7%），I/O读取79.7GB、读写耗时125.3s；默认缓存重排后6token（10提示+6生成）7分56秒、首token4分26秒 |
 | 正确性 | 4 token序列C++与独立Python参考一致（argmax 4146/223/314/39，logit最大差2.3e-5）；多块候选20位置对照argmax全同、logit最大差1.4e-5；详见`docs/validation.md`；新聊天权重12 token输出连贯中文 |
@@ -122,7 +122,7 @@ E="$M/DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00003-of-00008.gguf"
 
 推理过程中在终端显示`推理中 xx分xx秒`；每轮结束输出总用时、首token用时、提示token数、生成token数、上下文占用、解码tok/s、总吞吐tok/s、总体缓存命中率与专家缓存命中率。缓存命中率按专家、attention、张量、output与Engram缓存的当轮增量计算。
 
-对话默认使用`special`模式：BOS、`<｜System｜>`、`<｜User｜>`、`<｜Assistant｜>`与`<think>`/`</think>`按GGUF词表ID 0、128799、128803、128804、128821、128822拼接；默认关闭thinking。采样默认`temperature=0.0`（贪心），`top_p=1.0`；该量化档位在`temperature=1.0`下可能选中低概率token。修复FFN折叠、SwiGLU截断与attention语义后，12 token输出Engram关为`你好！很高兴认识你！我是通义名，一个`、Engram开为`你好！很高兴认识你！我是 **DeepSe`，GPU首token分别为05分27秒与06分42秒（GPU故障期间CPU回退为09分43秒与08分23秒）；32 token仍出现`我是你的名字是`等异常。多轮两轮各8 token：第一轮`你好`→`你好！😊 又见面啦`（7分16秒、首token2分35秒、缓存79.1%），第二轮`介绍一下你自己`→`你好呀！😊 很高兴又`（6分59秒、首token2分25秒、缓存100%）；历史由持久KV状态携带，第二轮prompt ids为`128803 70979 36005 128804 128822`。thinking模式38 token提示、12 token输出`用户说：用中文自我介绍，简短，简短，100`（39分42秒、首token29分46秒、缓存87.6%，无NaN）。
+对话默认使用`special`模式：BOS、`<｜System｜>`、`<｜User｜>`、`<｜Assistant｜>`与`<think>`/`</think>`按GGUF词表ID 0、128799、128803、128804、128821、128822拼接；默认关闭thinking。采样默认`temperature=0.0`（贪心），`top_p=1.0`；该量化档位在`temperature=1.0`下可能选中低概率token。2026-12-03修正RoPE配对方式（相邻元素成对）后，Engram关闭路径32 token输出`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片`（32分31秒、首token 7分28秒、缓存91.2%）；Engram开启时第14位置重复`Se`（llama.cpp同前缀为`ek`），暂以`ENGRAM="-"`运行。多轮两轮各8 token：第一轮`你好`→`你好！😊 又见面啦`（7分16秒、首token2分35秒、缓存79.1%），第二轮`介绍一下你自己`→`你好呀！😊 很高兴又`（6分59秒、首token2分25秒、缓存100%）；历史由持久KV状态携带，第二轮prompt ids为`128803 70979 36005 128804 128822`。thinking模式38 token提示、12 token输出`用户说：用中文自我介绍，简短，简短，100`（39分42秒、首token29分46秒、缓存87.6%，无NaN）。
 
 验证：
 

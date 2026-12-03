@@ -256,6 +256,17 @@ bool apply_engram(const gguf::Model& model, const gguf::File& engram,
         for (size_t i = 0; i < ids.size() && i < 4; ++i) std::fprintf(stderr, " %d", ids[i]);
         std::fprintf(stderr, "\n");
     }
+    if (const char* dumpPath = std::getenv("DSV41_ENGRAM_DUMP")) {
+        if (layer == 1) {
+            FILE* fp = std::fopen(dumpPath, "wb");
+            if (fp != nullptr) {
+                for (int s = 0; s < kHc; ++s) {
+                    std::fwrite(streams[s].data(), sizeof(float), kHidden, fp);
+                }
+                std::fclose(fp);
+            }
+        }
+    }
     const std::vector<float> value(kv.begin() + kHc * kHidden, kv.end());
     for (int s = 0; s < kHc; ++s) {
         const std::vector<float> nx = rms(streams[s].data(), kHidden);
@@ -269,6 +280,7 @@ bool apply_engram(const gguf::Model& model, const gguf::File& engram,
         const float sign = dot < 0.0f ? -1.0f : 1.0f;
         const float g = 1.0f / (1.0f + std::exp(-mag * sign));
         if (std::getenv("DSV41_ENGRAM_DBG") != nullptr) {
+            std::fprintf(stderr, "gate[%d..] = %.9g %.9g %.9g\n", s, gate[s*kHidden], gate[s*kHidden+1], gate[s*kHidden+2]);
             double vn = 0.0;
             for (int i = 0; i < kHidden; ++i) vn += static_cast<double>(value[i]) * value[i];
             std::fprintf(stderr, "engram layer=%d token=%d pos_unknown s=%d dot=%.6g g=%.6f |value|=%.6g\n",

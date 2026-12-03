@@ -118,23 +118,21 @@ class RopeParams:
 
 
 def rope_apply(x, offset, pos, rope):
-    """对x的指定区间执行交错布局的旋转。"""
-    half = rope.dim // 2
+    """对x的指定区间按相邻元素成对执行旋转。"""
     cos, sin = rope.cos_sin(pos)
-    a = x[offset:offset + half].copy()
-    b = x[offset + half:offset + rope.dim].copy()
-    x[offset:offset + half] = a * cos - b * sin
-    x[offset + half:offset + rope.dim] = a * sin + b * cos
+    a = x[offset:offset + rope.dim:2].copy()
+    b = x[offset + 1:offset + rope.dim:2].copy()
+    x[offset:offset + rope.dim:2] = a * cos - b * sin
+    x[offset + 1:offset + rope.dim:2] = a * sin + b * cos
 
 
 def rope_restore(x, offset, pos, rope):
-    """对x的指定区间执行交错布局的逆旋转。"""
-    half = rope.dim // 2
+    """对x的指定区间按相邻元素成对执行逆旋转。"""
     cos, sin = rope.cos_sin(pos)
-    a = x[offset:offset + half].copy()
-    b = x[offset + half:offset + rope.dim].copy()
-    x[offset:offset + half] = a * cos + b * sin
-    x[offset + half:offset + rope.dim] = -a * sin + b * cos
+    a = x[offset:offset + rope.dim:2].copy()
+    b = x[offset + 1:offset + rope.dim:2].copy()
+    x[offset:offset + rope.dim:2] = a * cos + b * sin
+    x[offset + 1:offset + rope.dim:2] = -a * sin + b * cos
 
 
 class CompRow:
@@ -263,8 +261,9 @@ class Weights:
 
     def __init__(self, model_dir):
         self.modelDir = model_dir
-        self.shards = sorted(glob.glob(os.path.join(model_dir,
-                                                    'DeepSeek-V4.1-Flash-1017-Uncensored-2.67bpw-IQ1_M-*.gguf')))
+        pattern = os.environ.get('DSV41_REF_SHARDS',
+                                 'DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-*.gguf')
+        self.shards = sorted(glob.glob(os.path.join(model_dir, pattern)))
         if not self.shards:
             raise RuntimeError('未找到主分片: ' + model_dir)
         self.readers = []
@@ -524,7 +523,7 @@ class Engine:
         heads = iq.reshape(cfg.idxHeads, cfg.idxDim).astype(np.float64)
         scored = []
         for index, row in enumerate(comp):
-            if row.endPos >= pos or row.ik.size != cfg.idxDim:
+            if row.endPos > pos or row.ik.size != cfg.idxDim:
                 continue
             dots = heads @ row.ik.astype(np.float64)
             score = 0.0

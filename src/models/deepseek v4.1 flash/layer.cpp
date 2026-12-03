@@ -266,10 +266,10 @@ void rope_interleaved(std::vector<float>& x, int offset, int dim, int pos, const
         const float theta = rope_theta(p, dim, pos, i, low, high);
         const float c = std::cos(theta);
         const float s = std::sin(theta);
-        const float a = x[static_cast<size_t>(offset + i)];
-        const float b = x[static_cast<size_t>(offset + i + dim / 2)];
-        x[static_cast<size_t>(offset + i)] = a * c - b * s;
-        x[static_cast<size_t>(offset + i + dim / 2)] = a * s + b * c;
+        const float a = x[static_cast<size_t>(offset + 2 * i)];
+        const float b = x[static_cast<size_t>(offset + 2 * i + 1)];
+        x[static_cast<size_t>(offset + 2 * i)] = a * c - b * s;
+        x[static_cast<size_t>(offset + 2 * i + 1)] = a * s + b * c;
     }
 }
 
@@ -283,10 +283,10 @@ void rope_back_interleaved(std::vector<float>& x, int offset, int dim, int pos, 
         const float theta = rope_theta(p, dim, pos, i, low, high);
         const float c = std::cos(theta);
         const float s = std::sin(theta);
-        const float a = x[static_cast<size_t>(offset + i)];
-        const float b = x[static_cast<size_t>(offset + i + dim / 2)];
-        x[static_cast<size_t>(offset + i)] = a * c + b * s;
-        x[static_cast<size_t>(offset + i + dim / 2)] = -a * s + b * c;
+        const float a = x[static_cast<size_t>(offset + 2 * i)];
+        const float b = x[static_cast<size_t>(offset + 2 * i + 1)];
+        x[static_cast<size_t>(offset + 2 * i)] = a * c + b * s;
+        x[static_cast<size_t>(offset + 2 * i + 1)] = -a * s + b * c;
     }
 }
 
@@ -361,6 +361,9 @@ bool attention(const gguf::Model& model, const std::string& prefix,
         for (int idx : visible_compressed_impl(*compressed, pos, rawWindow, selected)) {
             compVisible.push_back(&(*compressed)[idx].kv);
         }
+    }
+    if (std::getenv("DSV41_NO_COMP") != nullptr) {
+        compVisible.clear();
     }
     std::vector<float> attn;
     const bool tryGpuAttn = std::getenv("DSV41_ATTN_CPU") == nullptr;
@@ -777,7 +780,15 @@ bool layer_n_impl(const gguf::Model& model, int layer, int token,
         }
         streams.assign(kHc, emb);
     }
-    if (engram != nullptr && config != nullptr && history != nullptr &&
+    bool engramEnabled = true;
+    if (const char* layerFilter = std::getenv("DSV41_ENGRAM_LAYERS")) {
+        char buf[64];
+        std::snprintf(buf, sizeof(buf), "%d", layer);
+        std::string want = std::string(",") + buf + ",";
+        std::string have = std::string(",") + layerFilter + ",";
+        engramEnabled = have.find(want) != std::string::npos;
+    }
+    if (engramEnabled && engram != nullptr && config != nullptr && history != nullptr &&
         std::find(config->engramLayers.begin(), config->engramLayers.end(), layer) !=
             config->engramLayers.end()) {
         if (!apply_engram(model, *engram, *config, layer, token, *history, streams)) {
