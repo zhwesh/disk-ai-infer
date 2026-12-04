@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <future>
 #include <cstdio>
+#include <cstring>
 #include <chrono>
 #include <cstdint>
 #include <limits>
@@ -23,6 +24,35 @@ namespace dsv41 {
 
 void note_gpu_expert_fallback();
 namespace {
+static float halfRound(float f) {
+    uint32_t u;
+    std::memcpy(&u, &f, 4);
+    const uint32_t sign = (u >> 16) & 0x8000u;
+    int32_t exp = static_cast<int32_t>((u >> 23) & 0xFF) - 127 + 15;
+    uint32_t mant = u & 0x7FFFFFu;
+    uint16_t h;
+    if (exp <= 0) {
+        h = static_cast<uint16_t>(sign);
+    } else if (exp >= 31) {
+        h = static_cast<uint16_t>(sign | 0x7C00u);
+    } else {
+        h = static_cast<uint16_t>(sign | (static_cast<uint32_t>(exp) << 10) | (mant >> 13));
+    }
+    const uint32_t s2 = (h & 0x8000u) << 16;
+    const uint32_t e2 = (h >> 10) & 0x1Fu;
+    const uint32_t m2 = h & 0x3FFu;
+    uint32_t out;
+    if (e2 == 0) {
+        out = s2;
+    } else if (e2 == 31) {
+        out = s2 | 0x7F800000u;
+    } else {
+        out = s2 | ((e2 + 112u) << 23) | (m2 << 13);
+    }
+    std::memcpy(&f, &out, 4);
+    return f;
+}
+
 
 constexpr int kHidden = 5120;
 constexpr int kHeads = 64;
@@ -352,6 +382,11 @@ bool attention(const gguf::Model& model, const std::string& prefix,
     rope_interleaved(kv, kHeadDim - 64, 64, pos, rope);
     LayerState local;
     LayerState* st = state != nullptr ? state : &local;
+    if (std::getenv("DSV41_KV_F16") != nullptr) {
+        for (auto& v : kv) {
+            v = halfRound(v);
+        }
+    }
     st->keys.push_back(kv);
     st->vals.push_back(kv);
     const int nKeys = static_cast<int>(st->keys.size());
@@ -365,6 +400,23 @@ bool attention(const gguf::Model& model, const std::string& prefix,
     if (std::getenv("DSV41_NO_COMP") != nullptr) {
         compVisible.clear();
     }
+    if (std::getenv("DSV41_DUMP_KEYS") != nullptr) {
+        char kp[256];
+        std::snprintf(kp, sizeof(kp), ".probe/our-keys-%spos%d.bin", prefix.c_str(), pos);
+        FILE* kf = std::fopen(kp, "wb");
+        if (kf != nullptr) {
+            for (size_t t = static_cast<size_t>(keyStart); t < st->keys.size(); ++t) {
+                std::fwrite(st->keys[t].data(), sizeof(float), st->keys[t].size(), kf);
+            }
+            for (const auto* cv : compVisible) {
+                std::fwrite(cv->data(), sizeof(float), cv->size(), kf);
+            }
+            std::fclose(kf);
+        }
+        std::fprintf(stderr, "keys %s pos%d raw=%d comp=%zu\n", prefix.c_str(), pos,
+                     nKeys - keyStart, compVisible.size());
+    }
+
     std::vector<float> attn;
     const bool tryGpuAttn = std::getenv("DSV41_ATTN_CPU") == nullptr;
     const bool gpuAttn = tryGpuAttn && gpu_attention(q, st->keys, keyStart, compVisible, sinks, attn);
@@ -628,6 +680,11 @@ bool update_compressor(const gguf::Model& model, const std::string& prefix,
                      compressed_rope(config));
     rope_interleaved(comp, kHeadDim - 64, 64, state.pendingStart,
                      compressed_rope(config));
+    if (std::getenv("DSV41_KV_F16") != nullptr) {
+        for (auto& v : comp) {
+            v = halfRound(v);
+        }
+    }
     state.comp.push_back({comp, ik, state.pendingStart + ratio - 1});
     state.pendingKv.clear();
     state.pendingScore.clear();
@@ -795,6 +852,28 @@ bool layer_n_impl(const gguf::Model& model, int layer, int token,
             return false;
         }
     }
+    if (std::getenv("DSV41_DUMP_X") != nullptr) {
+        char xp[256];
+        std::snprintf(xp, sizeof(xp), ".probe/our-x-%d-pos%d.bin", layer, pos);
+        FILE* xf = std::fopen(xp, "wb");
+        if (xf != nullptr) {
+            for (const auto& sv : streams) {
+                std::fwrite(sv.data(), sizeof(float), sv.size(), xf);
+            }
+            std::fclose(xf);
+        }
+    }
+    if (layer == 1 && std::getenv("DSV41_DUMP_L1") != nullptr) {
+        char dp[256];
+        std::snprintf(dp, sizeof(dp), ".probe/our-l1-engram-pos%d.bin", pos);
+        FILE* df = std::fopen(dp, "wb");
+        if (df != nullptr) {
+            for (const auto& sv : streams) {
+                std::fwrite(sv.data(), sizeof(float), sv.size(), df);
+            }
+            std::fclose(df);
+        }
+    }
     std::vector<float> attnPre, attnPost, attnComb;
     if (!hc_mixes(model, base, "hc_attn", streams, attnPre, attnPost, attnComb)) {
         return false;
@@ -879,6 +958,15 @@ bool layer_n_impl(const gguf::Model& model, int layer, int token,
         return false;
     }
     const auto tAttn = std::chrono::steady_clock::now();
+    if (std::getenv("DSV41_DUMP_L1") != nullptr) {
+        char dp[256];
+        std::snprintf(dp, sizeof(dp), ".probe/our-l%d-attn-pos%d.bin", layer, pos);
+        FILE* df = std::fopen(dp, "wb");
+        if (df != nullptr) {
+            std::fwrite(cur.data(), sizeof(float), cur.size(), df);
+            std::fclose(df);
+        }
+    }
     streams = hc_post_apply(cur, streams, attnPost, attnComb);
 
     std::vector<float> ffnPre, ffnPost, ffnComb;
@@ -904,6 +992,15 @@ bool layer_n_impl(const gguf::Model& model, int layer, int token,
         !moe_ffn(model, prefix, cur, cur, routeLimit, sharedLimit)) {
         return false;
     }
+    if (std::getenv("DSV41_DUMP_X") != nullptr) {
+        char fp[256];
+        std::snprintf(fp, sizeof(fp), ".probe/our-ffn-%d-pos%d.bin", layer, pos);
+        FILE* ff = std::fopen(fp, "wb");
+        if (ff != nullptr) {
+            std::fwrite(cur.data(), sizeof(float), cur.size(), ff);
+            std::fclose(ff);
+        }
+    }
     streams = hc_post_apply(cur, residual, ffnPost, ffnComb);
     if (std::getenv("DSV41_LAYER_TIME") != nullptr) {
         const auto tEnd = std::chrono::steady_clock::now();
@@ -913,6 +1010,17 @@ bool layer_n_impl(const gguf::Model& model, int layer, int token,
         std::fprintf(stderr, "layer %d comp=%.1f idx=%.1f attn=%.1f rest=%.1f total=%.1f ms\n",
                      layer, ms(tLayer0, tComp), ms(tComp, tIdx), ms(tIdx, tAttn),
                      ms(tAttn, tEnd), ms(tLayer0, tEnd));
+    }
+    if (layer == 1 && std::getenv("DSV41_DUMP_L1") != nullptr) {
+        char dp[256];
+        std::snprintf(dp, sizeof(dp), ".probe/our-l1-out-pos%d.bin", pos);
+        FILE* df = std::fopen(dp, "wb");
+        if (df != nullptr) {
+            for (const auto& sv : streams) {
+                std::fwrite(sv.data(), sizeof(float), sv.size(), df);
+            }
+            std::fclose(df);
+        }
     }
     return true;
 }

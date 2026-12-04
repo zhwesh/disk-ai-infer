@@ -68,6 +68,30 @@ bool linear(const gguf::Model& model, const std::string& name,
     if (x.size() != cols || rows == 0) {
         return false;
     }
+    std::vector<float> xq;
+    if (std::getenv("DSV41_Q8_ACT") != nullptr &&
+        (tensor->type == 8 || tensor->type == 14 || tensor->type == 19)) {
+        xq.resize(cols);
+        for (size_t b = 0; b < cols; b += 32) {
+            const size_t n = std::min<size_t>(32, cols - b);
+            float amax = 0.0f;
+            for (size_t i = 0; i < n; ++i) {
+                amax = std::max(amax, std::fabs(x[b + i]));
+            }
+            const float d = amax / 127.0f;
+            if (d == 0.0f) {
+                for (size_t i = 0; i < n; ++i) {
+                    xq[b + i] = 0.0f;
+                }
+                continue;
+            }
+            const float id = 1.0f / d;
+            for (size_t i = 0; i < n; ++i) {
+                xq[b + i] = std::round(x[b + i] * id) * d;
+            }
+        }
+    }
+    const std::vector<float>& xx = xq.empty() ? x : xq;
     const size_t rowBytes = static_cast<size_t>(tensor->bytes / static_cast<uint64_t>(rows));
     const auto cpuStart = std::chrono::steady_clock::now();
     std::vector<unsigned char> raw(static_cast<size_t>(tensor->bytes));
@@ -80,7 +104,7 @@ bool linear(const gguf::Model& model, const std::string& name,
         iq::dequantize_cpu(tensor->type, src, row.data(), cols);
         double acc = 0.0;
         for (size_t c = 0; c < cols; ++c) {
-            acc += static_cast<double>(row[c]) * x[c];
+            acc += static_cast<double>(row[c]) * xx[c];
         }
         y[r] = static_cast<float>(acc);
     }
