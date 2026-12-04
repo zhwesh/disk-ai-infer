@@ -311,7 +311,13 @@ __constant__ int8_t c_kvalues_fp4[16];
 
 std::once_flag g_init;
 
+__device__ int gQ8Act = 0;
+
 void copy_tables() {
+    {
+        const int v = std::getenv("DSV41_Q8X") != nullptr ? 1 : 0;
+        cudaMemcpyToSymbol(gQ8Act, &v, sizeof(v));
+    }
     cudaError_t err = cudaMemcpyToSymbol(c_iq2xxs_grid, iq2xxs_grid, sizeof(iq2xxs_grid));
     if (err != cudaSuccess) {
         throw std::runtime_error(std::string("cudaMemcpyToSymbol失败: ") + cudaGetErrorString(err));
@@ -671,6 +677,24 @@ __device__ __forceinline__ float dot_block<8>(const uint8_t* row, const float* x
     const BlockQ8_0* block = reinterpret_cast<const BlockQ8_0*>(row) + blockIndex;
     const float d = half_to_float(block->d);
     const float* xb = x + blockIndex * 32;
+    if (gQ8Act != 0) {
+        float amax = 0.0f;
+        for (int j = 0; j < 32; ++j) {
+            const float ax = fabsf(xb[j]);
+            amax = ax > amax ? ax : amax;
+        }
+        if (amax == 0.0f) {
+            return 0.0f;
+        }
+        const float dx = amax / 127.0f;
+        int isum = 0;
+        for (int j = 0; j < 32; ++j) {
+            const float v = rintf(xb[j] / dx);
+            const int q = static_cast<int>(v > 127.0f ? 127.0f : (v < -127.0f ? -127.0f : v));
+            isum += q * static_cast<int>(block->qs[j]);
+        }
+        return d * dx * static_cast<float>(isum);
+    }
     float acc = 0.0f;
     for (int j = 0; j < 32; ++j) {
         acc += d * static_cast<float>(block->qs[j]) * xb[j];
