@@ -491,10 +491,24 @@ template <>
 __device__ __forceinline__ float dot_block<14>(const uint8_t* row, const float* x, int blockIndex) {
     const BlockQ6K* block = reinterpret_cast<const BlockQ6K*>(row) + blockIndex;
     const float d = half_to_float(block->d);
+    float xq[kQK];
+    const float* xb = x + blockIndex * kQK;
+    if (gQ8Act != 0) {
+        float amax = 0.0f;
+        for (int j = 0; j < kQK; ++j) {
+            const float ax = fabsf(xb[j]);
+            amax = ax > amax ? ax : amax;
+        }
+        const float dx = amax / 127.0f;
+        const float inv = dx > 0.0f ? 1.0f / dx : 0.0f;
+        for (int j = 0; j < kQK; ++j) {
+            xq[j] = rintf(xb[j] * inv) * dx;
+        }
+        xb = xq;
+    }
     const uint8_t* ql = block->ql;
     const uint8_t* qh = block->qh;
     const int8_t* sc = block->scales;
-    const float* xb = x + blockIndex * kQK;
     float acc = 0.0f;
     for (int n = 0; n < kQK; n += 128) {
         for (int l = 0; l < 32; ++l) {
@@ -534,6 +548,20 @@ __device__ __forceinline__ float dot_block<114>(const uint8_t* row, const float*
     }
     *reinterpret_cast<int4*>(sc) = *reinterpret_cast<const int4*>(base + 192);
     const float* xb = x + blockIndex * kQK;
+    float xq[kQK];
+    if (gQ8Act != 0) {
+        float amax = 0.0f;
+        for (int j = 0; j < kQK; ++j) {
+            const float ax = fabsf(xb[j]);
+            amax = ax > amax ? ax : amax;
+        }
+        const float dx = amax / 127.0f;
+        const float inv = dx > 0.0f ? 1.0f / dx : 0.0f;
+        for (int j = 0; j < kQK; ++j) {
+            xq[j] = rintf(xb[j] * inv) * dx;
+        }
+        xb = xq;
+    }
     float acc = 0.0f;
 #pragma unroll
     for (int n = 0; n < 2; ++n) {
