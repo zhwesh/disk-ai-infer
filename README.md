@@ -118,7 +118,7 @@ E="$M/DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00003-of-00008.gguf"
 
 `./chat.sh`不接受命令行参数。模型路径、上下文上限、单轮生成长度、提示模式、采样参数与显存缓存容量由`configs/chat.conf`提供。修改配置后重新运行脚本。脚本检查`bin/dsv41-chat`是否早于`src/`或`scripts/build.sh`，需要时先执行`./scripts/build.sh`。
 
-`bin/dsv41-chat`的CLI为`<first-shard> <engram|->`，由`chat.sh`按配置传入。默认上下文4096、单轮最多64 token。交互命令为`/help`、`/reset`与`/exit`。行编辑由GNU Readline提供，退格、方向键与删除键按UTF-8码点处理，命令历史仅在当前进程内有效。
+`bin/dsv41-chat`的CLI为`<first-shard> <engram|->`，由`chat.sh`按配置传入。默认上下文4096、单轮最多2048 token。交互命令为`/help`、`/reset`与`/exit`。行编辑由GNU Readline提供，退格、方向键与删除键按UTF-8码点处理，命令历史仅在当前进程内有效。
 
 推理过程中在终端显示`推理中 xx分xx秒`；每轮结束输出总用时、首token用时、提示token数、生成token数、上下文占用、解码tok/s、总吞吐tok/s、总体缓存命中率与专家缓存命中率。缓存命中率按专家、attention、张量、output与Engram缓存的当轮增量计算。
 
