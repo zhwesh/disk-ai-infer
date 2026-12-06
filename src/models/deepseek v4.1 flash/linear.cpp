@@ -95,8 +95,7 @@ bool linear(const gguf::Model& model, const std::string& name,
     const size_t rowBytes = static_cast<size_t>(tensor->bytes / static_cast<uint64_t>(rows));
     const auto cpuStart = std::chrono::steady_clock::now();
     std::vector<unsigned char> raw(static_cast<size_t>(tensor->bytes));
-    tensor->owner->read_at(tensor->owner->dataOffset + tensor->offset,
-                           raw.data(), raw.size());
+    model.read_tensor(*tensor, raw.data(), raw.size());
     std::vector<float> row(cols);
     y.resize(rows);
     for (size_t r = 0; r < rows; ++r) {
@@ -128,8 +127,7 @@ bool rmsnorm(const gguf::Model& model, const std::string& name,
         return false;
     }
     std::vector<float> weight(x.size());
-    tensor->owner->read_at(tensor->owner->dataOffset + tensor->offset,
-                           weight.data(), weight.size() * sizeof(float));
+    model.read_tensor(*tensor, weight.data(), weight.size() * sizeof(float));
     double sum = 0.0;
     for (float value : x) {
         sum += static_cast<double>(value) * value;
@@ -152,8 +150,7 @@ bool read_f32(const gguf::Model& model, const std::string& name,
         count *= static_cast<size_t>(dim);
     }
     y.resize(count);
-    tensor->owner->read_at(tensor->owner->dataOffset + tensor->offset,
-                           y.data(), count * sizeof(float));
+    model.read_tensor(*tensor, y.data(), count * sizeof(float));
     return true;
 }
 
@@ -186,8 +183,7 @@ bool linear_grouped(const gguf::Model& model, const std::string& name,
         return false;
     }
     std::vector<unsigned char> raw(static_cast<size_t>(tensor->bytes));
-    tensor->owner->read_at(tensor->owner->dataOffset + tensor->offset,
-                           raw.data(), raw.size());
+    model.read_tensor(*tensor, raw.data(), raw.size());
     std::vector<float> row(cols);
     y.resize(rows * static_cast<size_t>(groups));
     for (int g = 0; g < groups; ++g) {
