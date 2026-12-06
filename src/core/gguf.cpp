@@ -631,7 +631,8 @@ void Model::read_tensor(const TensorInfo& tensor, void* dst, size_t bytes) const
                      bytes / (1024.0 * 1024.0));
     }
     const bool cacheable = hostCacheLimit > 0 && bytes == tensor.bytes &&
-                           (name.find("attn") != std::string::npos ||
+                           (bytes <= (32u << 20) ||
+                            name.find("attn") != std::string::npos ||
                             name.find("_shexp") != std::string::npos ||
                             name.find("output.weight") != std::string::npos);
     if (cacheable) {
