@@ -22,7 +22,7 @@
 | 权重 | 8个分片、1043个张量，合计334.8GB；Engram表为第3分片（Q5_K），形状256×768022850 |
 | 量化类型 | Q8_0、Q6_K、IQ3_XXS、IQ3_S、IQ2_XS、IQ2_XXS、IQ2_S、MXFP4、Q5_K、BF16、F32 |
 | 默认计算 | GPU；indexer与部分逐元素在CPU |
-| 默认显存缓存 | 专家4736MB、attention4224MB、张量1728MB、output640MB、Engram256MB，合计11584MB（约11.31GB） |
+| 默认显存缓存 | 专家4736MB、attention4512MB、张量1536MB、output640MB、Engram256MB，合计11680MB（约11.41GB） |
 | 生成 | 旧base：France→`Paris.`、Germany→`Berlin. It is`、Japan→` Tokyo. Tokyo`；3.58bpw-Q2_K在Engram关闭、RoPE修正后32 token输出`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片` |
 | 终端对话 | `bin/dsv41-chat`、`chat.sh`与`configs/chat.conf`；Readline UTF-8、计时、token、tok/s与缓存统计 |
 | 性能 | 旧base 1token 11.0–11.2s；新聊天权重France续写12token 775.911s（修复前）；对齐attention后GPU 12token Engram关12分27秒、首token 5分27秒，Engram开16分29秒、首token 6分42秒；2026-11-27扩大attention显存缓存并关闭内核预读后，12token Engram关10分22秒、首token 3分45秒（缓存86.6%、专家76.7%），I/O读取79.7GB、读写耗时125.3s；默认缓存重排后6token（10提示+6生成）7分56秒、首token4分26秒 |
@@ -63,8 +63,8 @@ logits → argmax → 下一token
 | 缓存 | 默认容量 | 环境变量 |
 |---|---:|---|
 | 路由专家 | 4736MB | `DSV41_GPU_MB` |
-| attention | 4224MB | `DSV41_ATTN_MB` |
-| 共享/输出张量 | 1728MB | `DSV41_TENSOR_MB` |
+| attention | 4512MB | `DSV41_ATTN_MB` |
+| 共享/输出张量 | 1536MB | `DSV41_TENSOR_MB` |
 | output | 640MB | `DSV41_OUTPUT_MB` |
 | Engram | 256MB | `DSV41_ENGRAM_MB` |
 
