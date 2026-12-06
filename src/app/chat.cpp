@@ -454,6 +454,8 @@ int main(int argc, char** argv) {
         float nextLogit = 0.0f;
         std::vector<float> lastLogits;
         bool failed = false;
+        const auto prefillStart = std::chrono::steady_clock::now();
+        size_t prefillDone = 0;
         for (int token : prompt) {
             std::vector<float> logits;
             if (!model->forward(token, pos, logits)) {
@@ -463,6 +465,15 @@ int main(int argc, char** argv) {
             }
             lastLogits = logits;
             ++pos;
+            ++prefillDone;
+            const double prefillS = std::chrono::duration<double>(
+                std::chrono::steady_clock::now() - prefillStart).count();
+            std::fprintf(stderr, "\r[prefill] %zu/%zu tokens  %.1f s",
+                         prefillDone, prompt.size(), prefillS);
+            std::fflush(stderr);
+        }
+        if (!failed) {
+            std::fprintf(stderr, "\n");
         }
         if (failed) {
             progress.stop();
