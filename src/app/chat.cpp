@@ -466,14 +466,6 @@ int main(int argc, char** argv) {
             lastLogits = logits;
             ++pos;
             ++prefillDone;
-            const double prefillS = std::chrono::duration<double>(
-                std::chrono::steady_clock::now() - prefillStart).count();
-            std::fprintf(stderr, "\r[prefill] %zu/%zu tokens  %.1f s",
-                         prefillDone, prompt.size(), prefillS);
-            std::fflush(stderr);
-        }
-        if (!failed) {
-            std::fprintf(stderr, "\n");
         }
         if (failed) {
             progress.stop();
@@ -506,6 +498,8 @@ int main(int argc, char** argv) {
 
         std::vector<int> output;
         auto lastTokenTime = prefillEnd;
+        std::printf("助手> ");
+        std::fflush(stdout);
         while (static_cast<int>(output.size()) < maxNew && pos < maxContext) {
             if (next == 1) {
                 if (hasContent) {
@@ -515,6 +509,10 @@ int main(int argc, char** argv) {
             }
             output.push_back(next);
             const std::string piece = tokenizer.decode({next});
+            if (!piece.empty()) {
+                std::fwrite(piece.data(), 1, piece.size(), stdout);
+                std::fflush(stdout);
+            }
             for (unsigned char ch : piece) {
                 if (!std::isspace(ch)) {
                     hasContent = true;
@@ -578,7 +576,6 @@ int main(int argc, char** argv) {
         const double decodeSeconds = std::chrono::duration<double>(lastTokenTime - prefillEnd).count();
         const CacheSnapshot after = snapshot(*model);
 
-        std::printf("助手> %s\n", tokenizer.decode(output).c_str());
         std::printf("\n");
         printStats(totalSeconds, prefillSeconds, decodeSeconds,
                    static_cast<int>(prompt.size()), static_cast<int>(output.size()),
