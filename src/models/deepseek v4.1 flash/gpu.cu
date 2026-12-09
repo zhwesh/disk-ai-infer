@@ -37,7 +37,7 @@ namespace {
  */
 std::string sliceCacheDir() {
     const char* env = std::getenv("DSV41_EXPERT_CACHE_DIR");
-    std::string dir = env != nullptr ? env : "/var/tmp/dsv41-expert-cache";
+    std::string dir = env != nullptr ? env : std::string();
     if (dir.empty()) {
         return std::string();
     }
