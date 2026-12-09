@@ -193,7 +193,7 @@ indexer端到端：CPU 11.171s，GPU 104.406s（热缓存）与109.279s（冷缓
 7. 当前不使用CUDA Graph。
 8. 未实现多盘放置与NVMe/HDD分层。
 9. 官方对激活模拟fp8/fp4量化，本项目未实现。
-10. 3.58bpw-Q2_K在12 token贪心输出为`你好！我是DeepSe\nSeephemeral，一个`，32 token仍出现`我是你的名字是`类异常；Engram开启与关闭均可用，先前的崩坏输出来自temperature=1.0采样，默认已改为贪心。
+10. Engram关闭时3.58bpw-Q2_K可生成连贯中文（32 token：`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片`）；Engram开启时同一提示输出`你好！很高兴认识你！😊\n\n我是 **DeepSeSe`，`ek`被替换为`Se`。2026-12-09逐位置对照确认Engram张量与门控本身与llama一致（cos不低于0.9992），残余差异属Q8_0激活量化噪声（`q`相对差1.2e-3）经MoE与Engram放大，非单一逻辑错误；llama无法按`heads_per_ngram=0`关闭Engram，`cb_eval`导出的Engram张量为0字节，独立真值不可得。`configs/chat.conf`暂用`ENGRAM="-"`。
 
 ## 十、后续计划
 
