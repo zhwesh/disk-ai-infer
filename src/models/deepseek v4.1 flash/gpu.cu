@@ -417,6 +417,14 @@ bool gpu_linear(GpuTensorCache& cache, const gguf::Model& model,
     if (detailed) {
         gAcqMs[name] += std::chrono::duration<double, std::milli>(t1 - t0).count();
     }
+    if (std::getenv("DSV41_TRACE_LINEAR") != nullptr) {
+        static int gLinCalls = 0;
+        if (gLinCalls < 40) {
+            std::fprintf(stderr, "gemv %s rows=%d cols=%d type=%d bytes=%zu\n",
+                         name.c_str(), rows, (int)cols, (int)type, bytes);
+            ++gLinCalls;
+        }
+    }
     if (type != 13 && type != 8 && type != 14 && type != 16 && type != 17 &&
         type != 18 && type != 19 && type != 20 && type != 21 && type != 22 &&
         type != 39 && type != iq::kQ6KPaddedType) {

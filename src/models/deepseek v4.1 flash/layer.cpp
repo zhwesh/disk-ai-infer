@@ -129,7 +129,7 @@ bool hc_mixes(const gguf::Model& model, const std::string& prefix,
               const std::string& kind,
               const std::vector<std::vector<float>>& streams,
               std::vector<float>& pre, std::vector<float>& post,
-              std::vector<float>& comb) {
+              std::vector<float>& comb, int pos) {
     std::vector<float> flat;
     flat.reserve(kHc * kHidden);
     for (const auto& s : streams) {
@@ -201,6 +201,21 @@ bool hc_mixes(const gguf::Model& model, const std::string& prefix,
                 comb[dst * kHc + src] /= sum;
             }
         }
+    }
+    if (const char* hd = std::getenv("DSV41_HC_DUMP")) {
+        int dl = 0;
+        for (size_t ci = 0; ci < prefix.size(); ++ci) {
+            if (prefix[ci] >= '0' && prefix[ci] <= '9') dl = dl * 10 + (prefix[ci] - '0');
+        }
+        char hp[512];
+        std::snprintf(hp, sizeof(hp), "%s/mixes-l%d-pos%d.bin", hd, dl, pos);
+        if (FILE* fp = std::fopen(hp, "wb")) { std::fwrite(mixes.data(), sizeof(float), mixes.size(), fp); std::fclose(fp); }
+        std::snprintf(hp, sizeof(hp), "%s/pre-l%d-pos%d.bin", hd, dl, pos);
+        if (FILE* fp = std::fopen(hp, "wb")) { std::fwrite(pre.data(), sizeof(float), pre.size(), fp); std::fclose(fp); }
+        std::snprintf(hp, sizeof(hp), "%s/post-l%d-pos%d.bin", hd, dl, pos);
+        if (FILE* fp = std::fopen(hp, "wb")) { std::fwrite(post.data(), sizeof(float), post.size(), fp); std::fclose(fp); }
+        std::snprintf(hp, sizeof(hp), "%s/comb-l%d-pos%d.bin", hd, dl, pos);
+        if (FILE* fp = std::fopen(hp, "wb")) { std::fwrite(comb.data(), sizeof(float), comb.size(), fp); std::fclose(fp); }
     }
     return true;
 }
@@ -349,19 +364,59 @@ bool attention(const gguf::Model& model, const std::string& prefix,
     auto linearAttn = [&](const std::string& name, const std::vector<float>& in,
                          std::vector<float>& out) -> bool {
         GpuTensorCache* cache = attention_tensor_cache();
+        const bool trace = std::getenv("DSV41_TRACE_LINEAR") != nullptr;
         if (cache != nullptr && gpu_linear(*cache, model, name, in, out)) {
+            if (trace) std::fprintf(stderr, "linear-gpu %s\n", name.c_str());
             return true;
         }
+        if (trace) std::fprintf(stderr, "linear-cpu %s (cache=%d)\n", name.c_str(), cache != nullptr);
         return linear(model, name, in, out);
     };
     std::vector<float> qa, q, kv, sinks;
-    if (!linearAttn(prefix + "attn_q_a.weight", x, qa) ||
-        !rmsnorm(model, prefix + "attn_q_a_norm.weight", qa) ||
+    if (!linearAttn(prefix + "attn_q_a.weight", x, qa)) { return false; }
+    if (const char* dq0 = std::getenv("DSV41_ATTN_DUMP")) {
+        int dl0 = 0;
+        const std::string tag0 = prefix.substr(prefix.find("blk."));
+        std::size_t d0 = tag0.find('.');
+        if (d0 != std::string::npos) {
+            std::size_t d1 = tag0.find('.', d0 + 1);
+            if (d1 != std::string::npos) dl0 = std::atoi(tag0.substr(d0 + 1, d1 - d0 - 1).c_str());
+        }
+        char pp0[512];
+        std::snprintf(pp0, sizeof(pp0), "%s/qaraw-l%d-pos%d.bin", dq0, dl0, pos);
+        if (FILE* fp0 = std::fopen(pp0, "wb")) {
+            std::fwrite(qa.data(), sizeof(float), qa.size(), fp0);
+            std::fclose(fp0);
+        }
+    }
+    if (!rmsnorm(model, prefix + "attn_q_a_norm.weight", qa) ||
         !linearAttn(prefix + "attn_q_b.weight", qa, q) ||
         !linearAttn(prefix + "attn_kv.weight", x, kv) ||
         !rmsnorm(model, prefix + "attn_kv_a_norm.weight", kv) ||
         !read_f32(model, prefix + "attn_sinks.weight", sinks)) {
         return false;
+    }
+    if (const char* dq = std::getenv("DSV41_ATTN_DUMP")) {
+        int dl = 0;
+        for (size_t ci = 0; ci < prefix.size(); ++ci) {
+            if (prefix[ci] >= '0' && prefix[ci] <= '9') dl = dl * 10 + (prefix[ci] - '0');
+        }
+        char pp[512];
+        std::snprintf(pp, sizeof(pp), "%s/x-l%d-pos%d.bin", dq, dl, pos);
+        if (FILE* fp = std::fopen(pp, "wb")) {
+            std::fwrite(x.data(), sizeof(float), x.size(), fp);
+            std::fclose(fp);
+        }
+        std::snprintf(pp, sizeof(pp), "%s/qa-l%d-pos%d.bin", dq, dl, pos);
+        if (FILE* fp = std::fopen(pp, "wb")) {
+            std::fwrite(qa.data(), sizeof(float), qa.size(), fp);
+            std::fclose(fp);
+        }
+        std::snprintf(pp, sizeof(pp), "%s/qn-l%d-pos%d.bin", dq, dl, pos);
+        if (FILE* fp = std::fopen(pp, "wb")) {
+            std::fwrite(qa.data(), sizeof(float), qa.size(), fp);
+            std::fclose(fp);
+        }
     }
     if (qNorm) {
         for (int h = 0; h < kHeads; ++h) {
@@ -379,7 +434,23 @@ bool attention(const gguf::Model& model, const std::string& prefix,
     for (int h = 0; h < kHeads; ++h) {
         rope_interleaved(q, h * kHeadDim + kHeadDim - 64, 64, pos, rope);
     }
-    rope_interleaved(kv, kHeadDim - 64, 64, pos, rope);
+    if (const char* dump = std::getenv("DSV41_ATTN_DUMP")) {
+        int dumpLayer = 0;
+        for (size_t ci = 0; ci < prefix.size(); ++ci) {
+            if (prefix[ci] >= '0' && prefix[ci] <= '9') dumpLayer = dumpLayer * 10 + (prefix[ci] - '0');
+        }
+        char path[512];
+        std::snprintf(path, sizeof(path), "%s/q-l%d-pos%d.bin", dump, dumpLayer, pos);
+        if (FILE* fp = std::fopen(path, "wb")) {
+            std::fwrite(q.data(), sizeof(float), q.size(), fp);
+            std::fclose(fp);
+        }
+        std::snprintf(path, sizeof(path), "%s/kv-l%d-pos%d.bin", dump, dumpLayer, pos);
+        if (FILE* fp = std::fopen(path, "wb")) {
+            std::fwrite(kv.data(), sizeof(float), kv.size(), fp);
+            std::fclose(fp);
+        }
+    }
     LayerState local;
     LayerState* st = state != nullptr ? state : &local;
     if (std::getenv("DSV41_KV_F16") != nullptr) {
@@ -420,6 +491,18 @@ bool attention(const gguf::Model& model, const std::string& prefix,
     std::vector<float> attn;
     const bool tryGpuAttn = std::getenv("DSV41_ATTN_CPU") == nullptr;
     const bool gpuAttn = tryGpuAttn && gpu_attention(q, st->keys, keyStart, compVisible, sinks, attn);
+    if (const char* dump = std::getenv("DSV41_ATTN_DUMP")) {
+        int dumpLayer = 0;
+        for (size_t ci = 0; ci < prefix.size(); ++ci) {
+            if (prefix[ci] >= '0' && prefix[ci] <= '9') dumpLayer = dumpLayer * 10 + (prefix[ci] - '0');
+        }
+        char path[512];
+        std::snprintf(path, sizeof(path), "%s/l%d-pos%d.bin", dump, dumpLayer, pos);
+        if (FILE* fp = std::fopen(path, "wb")) {
+            std::fwrite(attn.data(), sizeof(float), attn.size(), fp);
+            std::fclose(fp);
+        }
+    }
     if (!gpuAttn) {
         attn.assign(q.size(), 0.0f);
         const double scale = 1.0 / std::sqrt(static_cast<double>(kHeadDim));
@@ -484,6 +567,30 @@ bool attention(const gguf::Model& model, const std::string& prefix,
     }
     if (!linearAttn(prefix + "attn_output_b.weight", oa, out)) {
         return false;
+    }
+    if (const char* dump2 = std::getenv("DSV41_ATTN_DUMP")) {
+        int dl = 0;
+        for (size_t ci = 0; ci < prefix.size(); ++ci) {
+            if (prefix[ci] >= '0' && prefix[ci] <= '9') dl = dl * 10 + (prefix[ci] - '0');
+        }
+        char pp[512];
+        std::snprintf(pp, sizeof(pp), "%s/oa-l%d-pos%d.bin", dump2, dl, pos);
+        if (FILE* fp = std::fopen(pp, "wb")) {
+            std::fwrite(oa.data(), sizeof(float), oa.size(), fp);
+            std::fclose(fp);
+        }
+    }
+    if (const char* dump = std::getenv("DSV41_ATTN_DUMP")) {
+        int dumpLayer = 0;
+        for (size_t ci = 0; ci < prefix.size(); ++ci) {
+            if (prefix[ci] >= '0' && prefix[ci] <= '9') dumpLayer = dumpLayer * 10 + (prefix[ci] - '0');
+        }
+        char path[512];
+        std::snprintf(path, sizeof(path), "%s/out-l%d-pos%d.bin", dump, dumpLayer, pos);
+        if (FILE* fp = std::fopen(path, "wb")) {
+            std::fwrite(out.data(), sizeof(float), out.size(), fp);
+            std::fclose(fp);
+        }
     }
     return true;
 }
@@ -875,7 +982,7 @@ bool layer_n_impl(const gguf::Model& model, int layer, int token,
         }
     }
     std::vector<float> attnPre, attnPost, attnComb;
-    if (!hc_mixes(model, base, "hc_attn", streams, attnPre, attnPost, attnComb)) {
+    if (!hc_mixes(model, base, "hc_attn", streams, attnPre, attnPost, attnComb, pos)) {
         return false;
     }
     std::vector<float> cur;
@@ -883,6 +990,11 @@ bool layer_n_impl(const gguf::Model& model, int layer, int token,
         cur = streams[0];
     } else {
         cur = hc_pre_apply(streams, *lastPre);
+    }
+    if (const char* cd = std::getenv("DSV41_HC_DUMP")) {
+        char cp[512];
+        std::snprintf(cp, sizeof(cp), "%s/curpre-l%d-pos%d.bin", cd, layer, pos);
+        if (FILE* fp = std::fopen(cp, "wb")) { std::fwrite(cur.data(), sizeof(float), cur.size(), fp); std::fclose(fp); }
     }
     if (!rmsnorm(model, prefix + "attn_norm.weight", cur)) {
         return false;
@@ -970,7 +1082,7 @@ bool layer_n_impl(const gguf::Model& model, int layer, int token,
     streams = hc_post_apply(cur, streams, attnPost, attnComb);
 
     std::vector<float> ffnPre, ffnPost, ffnComb;
-    if (!hc_mixes(model, base, "hc_ffn", streams, ffnPre, ffnPost, ffnComb)) {
+    if (!hc_mixes(model, base, "hc_ffn", streams, ffnPre, ffnPost, ffnComb, pos)) {
         return false;
     }
     if (lastPre) {

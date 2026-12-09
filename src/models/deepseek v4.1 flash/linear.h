@@ -30,7 +30,7 @@ bool linear(const gguf::Model& model, const std::string& name,
  * @returns 成功时返回true
  */
 bool rmsnorm(const gguf::Model& model, const std::string& name,
-             std::vector<float>& x, float eps = 1e-6f);
+             std::vector<float>& x, float eps = 1e-20f);
 
 /**
  * 读取F32向量。

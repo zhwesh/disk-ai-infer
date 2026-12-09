@@ -312,12 +312,16 @@ __constant__ int8_t c_kvalues_fp4[16];
 std::once_flag g_init;
 
 __device__ int gQ8Act = 0;
+__device__ int gQ8K = 1;
 
 void copy_tables() {
     {
         const char* q8x = std::getenv("DSV41_Q8X");
         const int v = (q8x != nullptr && q8x[0] == '0') ? 0 : 1;
         cudaMemcpyToSymbol(gQ8Act, &v, sizeof(v));
+        const char* q8k = std::getenv("DSV41_Q8K");
+        const int vk = (q8k != nullptr && q8k[0] == '0') ? 0 : 1;
+        cudaMemcpyToSymbol(gQ8K, &vk, sizeof(vk));
     }
     cudaError_t err = cudaMemcpyToSymbol(c_iq2xxs_grid, iq2xxs_grid, sizeof(iq2xxs_grid));
     if (err != cudaSuccess) {
@@ -527,16 +531,18 @@ __device__ __forceinline__ float dot_block<14>(const uint8_t* row, const float* 
     const float d = half_to_float(block->d);
     float xq[kQK];
     const float* xb = x + blockIndex * kQK;
-    if (gQ8Act != 0) {
-        float amax = 0.0f;
-        for (int j = 0; j < kQK; ++j) {
-            const float ax = fabsf(xb[j]);
-            amax = ax > amax ? ax : amax;
-        }
-        const float dx = amax / 127.0f;
-        const float inv = dx > 0.0f ? 1.0f / dx : 0.0f;
-        for (int j = 0; j < kQK; ++j) {
-            xq[j] = rintf(xb[j] * inv) * dx;
+    if (gQ8Act != 0 && gQ8K != 0) {
+        for (int g = 0; g < kQK / 16; ++g) {
+            float amax = 0.0f;
+            for (int j = g * 16; j < g * 16 + 16; ++j) {
+                const float ax = fabsf(xb[j]);
+                amax = ax > amax ? ax : amax;
+            }
+            const float dx = amax / 127.0f;
+            const float inv = dx > 0.0f ? 1.0f / dx : 0.0f;
+            for (int j = g * 16; j < g * 16 + 16; ++j) {
+                xq[j] = rintf(xb[j] * inv) * dx;
+            }
         }
         xb = xq;
     }
@@ -583,16 +589,18 @@ __device__ __forceinline__ float dot_block<114>(const uint8_t* row, const float*
     *reinterpret_cast<int4*>(sc) = *reinterpret_cast<const int4*>(base + 192);
     const float* xb = x + blockIndex * kQK;
     float xq[kQK];
-    if (gQ8Act != 0) {
-        float amax = 0.0f;
-        for (int j = 0; j < kQK; ++j) {
-            const float ax = fabsf(xb[j]);
-            amax = ax > amax ? ax : amax;
-        }
-        const float dx = amax / 127.0f;
-        const float inv = dx > 0.0f ? 1.0f / dx : 0.0f;
-        for (int j = 0; j < kQK; ++j) {
-            xq[j] = rintf(xb[j] * inv) * dx;
+    if (gQ8Act != 0 && gQ8K != 0) {
+        for (int g = 0; g < kQK / 16; ++g) {
+            float amax = 0.0f;
+            for (int j = g * 16; j < g * 16 + 16; ++j) {
+                const float ax = fabsf(xb[j]);
+                amax = ax > amax ? ax : amax;
+            }
+            const float dx = amax / 127.0f;
+            const float inv = dx > 0.0f ? 1.0f / dx : 0.0f;
+            for (int j = g * 16; j < g * 16 + 16; ++j) {
+                xq[j] = rintf(xb[j] * inv) * dx;
+            }
         }
         xb = xq;
     }
