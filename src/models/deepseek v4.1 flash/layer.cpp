@@ -385,6 +385,11 @@ bool attention(const gguf::Model& model, const std::string& prefix,
         char pp0[512];
         std::snprintf(pp0, sizeof(pp0), "%s/qaraw-l%d-pos%d.bin", dq0, dl0, pos);
         if (FILE* fp0 = std::fopen(pp0, "wb")) {
+            std::fwrite(x.data(), sizeof(float), x.size(), fp0);
+            std::fclose(fp0);
+        }
+        std::snprintf(pp0, sizeof(pp0), "%s/qarawout-l%d-pos%d.bin", dq0, dl0, pos);
+        if (FILE* fp0 = std::fopen(pp0, "wb")) {
             std::fwrite(qa.data(), sizeof(float), qa.size(), fp0);
             std::fclose(fp0);
         }
@@ -405,11 +410,6 @@ bool attention(const gguf::Model& model, const std::string& prefix,
         std::snprintf(pp, sizeof(pp), "%s/x-l%d-pos%d.bin", dq, dl, pos);
         if (FILE* fp = std::fopen(pp, "wb")) {
             std::fwrite(x.data(), sizeof(float), x.size(), fp);
-            std::fclose(fp);
-        }
-        std::snprintf(pp, sizeof(pp), "%s/qa-l%d-pos%d.bin", dq, dl, pos);
-        if (FILE* fp = std::fopen(pp, "wb")) {
-            std::fwrite(qa.data(), sizeof(float), qa.size(), fp);
             std::fclose(fp);
         }
         std::snprintf(pp, sizeof(pp), "%s/qn-l%d-pos%d.bin", dq, dl, pos);

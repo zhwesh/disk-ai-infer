@@ -4,6 +4,8 @@
 #include "ops/iq_quant.h"
 #include "ops/iq_tables.h"
 
+#include <cuda_fp16.h>
+
 #include <cstring>
 #include <mutex>
 #include <stdexcept>
@@ -312,15 +314,24 @@ __constant__ int8_t c_kvalues_fp4[16];
 std::once_flag g_init;
 
 __device__ int gQ8Act = 0;
+__device__ int gDbgDump = 0;
+__device__ int gDbgN = 0;
+__device__ int gDbgQx[256];
+__device__ int gDbgQs[256];
+__device__ float gDbgDx = 0.0f;
+__device__ uint8_t gDbgRow[160 * 34];
+__device__ int8_t gDbgQAll[160 * 32];
+__device__ float gDbgDxAll[160];
+__device__ float gDbgInv[160];
 __device__ int gQ8K = 1;
 
 void copy_tables() {
     {
         const char* q8x = std::getenv("DSV41_Q8X");
-        const int v = (q8x != nullptr && q8x[0] == '0') ? 0 : 1;
+        const int v = (q8x != nullptr && q8x[0] == '1') ? 1 : 0;
         cudaMemcpyToSymbol(gQ8Act, &v, sizeof(v));
         const char* q8k = std::getenv("DSV41_Q8K");
-        const int vk = (q8k != nullptr && q8k[0] == '0') ? 0 : 1;
+        const int vk = (q8k != nullptr && q8k[0] == '1') ? 1 : 0;
         cudaMemcpyToSymbol(gQ8K, &vk, sizeof(vk));
     }
     cudaError_t err = cudaMemcpyToSymbol(c_iq2xxs_grid, iq2xxs_grid, sizeof(iq2xxs_grid));
@@ -772,13 +783,26 @@ __device__ __forceinline__ float dot_block<8>(const uint8_t* row, const float* x
             return 0.0f;
         }
         const float dx = amax / 127.0f;
+        const float inv = amax > 0.0f ? static_cast<float>(127.0 / static_cast<double>(amax)) : 0.0f;
         int isum = 0;
+        int slot = -1;
+        if (gDbgDump != 0 && blockIndex == 0) {
+            slot = atomicAdd(&gDbgN, 1);
+            if (slot == 0) {
+                gDbgDx = dx;
+            }
+        }
         for (int j = 0; j < 32; ++j) {
-            const float v = rintf(xb[j] / dx);
+            const float v = rintf(xb[j] * inv);
             const int q = static_cast<int>(v > 127.0f ? 127.0f : (v < -127.0f ? -127.0f : v));
+            if (slot >= 0 && slot < 8) {
+                gDbgQx[slot * 32 + j] = q;
+                gDbgQs[slot * 32 + j] = static_cast<int>(block->qs[j]);
+            }
             isum += q * static_cast<int>(block->qs[j]);
         }
-        return d * dx * static_cast<float>(isum);
+        const __half dxh = __float2half_rn(dx);
+        return d * __half2float(dxh) * static_cast<float>(isum);
     }
     float acc = 0.0f;
     for (int j = 0; j < 32; ++j) {
@@ -874,6 +898,32 @@ __global__ void gemv_warp_kernel(const uint8_t* weights, const float* x, float* 
     const int blocks = cols / kBlock;
     const uint8_t* rowPtr = weights + static_cast<size_t>(row) * blocks * kBytes;
     float acc = 0.0f;
+    if (TYPE == 8 && gDbgDump != 0 && row == 0 && blocks <= 160) {
+        for (int b = lane; b < blocks; b += 32) {
+            const float* xb = x + b * 32;
+            float amax = 0.0f;
+            for (int j = 0; j < 32; ++j) {
+                const float ax = fabsf(xb[j]);
+                amax = ax > amax ? ax : amax;
+            }
+            const float dx = amax / 127.0f;
+            const float inv = amax > 0.0f ? static_cast<float>(127.0 / static_cast<double>(amax)) : 0.0f;
+            gDbgDxAll[b] = dx;
+            gDbgInv[b] = inv;
+            for (int j = 0; j < 32; ++j) {
+                const float v = rintf(xb[j] * inv);
+                const int q = static_cast<int>(v > 127.0f ? 127.0f : (v < -127.0f ? -127.0f : v));
+                gDbgQAll[b * 32 + j] = static_cast<int8_t>(q);
+            }
+        }
+    }
+    if (TYPE == 8 && gDbgDump != 0 && row == 0 && blocks <= 160) {
+        for (int b = lane; b < blocks; b += 32) {
+            for (int k = 0; k < 34; ++k) {
+                gDbgRow[b * 34 + k] = rowPtr[b * 34 + k];
+            }
+        }
+    }
     for (int b = lane; b < blocks; b += 32) {
         acc += dot_block<TYPE>(rowPtr, x, b);
     }
@@ -1375,3 +1425,35 @@ void gemm(uint32_t type, const void* weights, const float* x, float* y,
 }
 
 }  // namespace iq
+
+void iq::set_debug_q8(bool on) {
+    const int v = on ? 1 : 0;
+    const int zero = 0;
+    cudaMemcpyToSymbol(gDbgDump, &v, sizeof(v));
+    cudaMemcpyToSymbol(gDbgN, &zero, sizeof(zero));
+}
+
+int iq::debug_q8(int* qx, int* qs, float* dx) {
+    cudaMemcpyFromSymbol(qx, gDbgQx, 8 * 32 * sizeof(int));
+    cudaMemcpyFromSymbol(qs, gDbgQs, 8 * 32 * sizeof(int));
+    int n = 0;
+    cudaMemcpyFromSymbol(&n, gDbgN, sizeof(n));
+    cudaMemcpyFromSymbol(dx, gDbgDx, sizeof(float));
+    return n;
+}
+
+void iq::debug_row(unsigned char* out) {
+    cudaMemcpyFromSymbol(out, gDbgRow, 160 * 34);
+}
+
+void iq::debug_qall(signed char* out) {
+    cudaMemcpyFromSymbol(out, gDbgQAll, 160 * 32);
+}
+
+void iq::debug_dxall(float* out) {
+    cudaMemcpyFromSymbol(out, gDbgDxAll, 160 * sizeof(float));
+}
+
+void iq::debug_invall(float* out) {
+    cudaMemcpyFromSymbol(out, gDbgInv, 160 * sizeof(float));
+}

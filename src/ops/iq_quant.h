@@ -8,6 +8,12 @@
 #include <cuda_runtime.h>
 
 namespace iq {
+void set_debug_q8(bool on);
+int debug_q8(int* qx, int* qs, float* dx);
+void debug_row(unsigned char* out);
+void debug_qall(signed char* out);
+void debug_dxall(float* out);
+void debug_invall(float* out);
 
 constexpr uint32_t kQ6KPaddedType = 114;   // 对齐后的Q6_K临时类型
 constexpr size_t kQ6KPaddedBytes = 224;    // 对齐后每块字节数
