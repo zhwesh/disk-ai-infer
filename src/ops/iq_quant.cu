@@ -315,7 +315,8 @@ __device__ int gQ8Act = 0;
 
 void copy_tables() {
     {
-        const int v = std::getenv("DSV41_Q8X") != nullptr ? 1 : 0;
+        const char* q8x = std::getenv("DSV41_Q8X");
+        const int v = (q8x != nullptr && q8x[0] == '0') ? 0 : 1;
         cudaMemcpyToSymbol(gQ8Act, &v, sizeof(v));
     }
     cudaError_t err = cudaMemcpyToSymbol(c_iq2xxs_grid, iq2xxs_grid, sizeof(iq2xxs_grid));
@@ -374,12 +375,30 @@ __device__ __forceinline__ void get_scale_min_k4_dev(int j, const uint8_t* q,
 template <int TYPE>
 __device__ __forceinline__ float dot_block(const uint8_t* row, const float* x, int blockIndex);
 
+__device__ __forceinline__ void q8_quantize_block(const float* xb, float* xq) {
+    float amax = 0.0f;
+    for (int j = 0; j < kQK; ++j) {
+        const float ax = fabsf(xb[j]);
+        amax = ax > amax ? ax : amax;
+    }
+    const float dx = amax / 127.0f;
+    const float inv = dx > 0.0f ? 1.0f / dx : 0.0f;
+    for (int j = 0; j < kQK; ++j) {
+        xq[j] = rintf(xb[j] * inv) * dx;
+    }
+}
+
 template <>
 __device__ __forceinline__ float dot_block<16>(const uint8_t* row, const float* x, int blockIndex) {
     const BlockIQ2XXS* block = reinterpret_cast<const BlockIQ2XXS*>(row) + blockIndex;
     const float d = half_to_float(block->d);
     float acc = 0.0f;
     const float* xb = x + blockIndex * kQK;
+    float xq[kQK];
+    if (gQ8Act != 0) {
+        q8_quantize_block(xb, xq);
+        xb = xq;
+    }
     for (int ib = 0; ib < kQK / 32; ++ib) {
         const uint8_t* q = reinterpret_cast<const uint8_t*>(block->qs + 4 * ib);
         const uint32_t aux0 = load_u32(q);
@@ -404,6 +423,11 @@ __device__ __forceinline__ float dot_block<17>(const uint8_t* row, const float* 
     const float d = half_to_float(block->d);
     float acc = 0.0f;
     const float* xb = x + blockIndex * kQK;
+    float xq[kQK];
+    if (gQ8Act != 0) {
+        q8_quantize_block(xb, xq);
+        xb = xq;
+    }
     for (int ib = 0; ib < kQK / 32; ++ib) {
         const float db0 = d * (0.5f + (block->scales[ib] & 0x0f)) * 0.25f;
         const float db1 = d * (0.5f + (block->scales[ib] >> 4)) * 0.25f;
@@ -427,6 +451,11 @@ __device__ __forceinline__ float dot_block<18>(const uint8_t* row, const float* 
     const float d = half_to_float(block->d);
     float acc = 0.0f;
     const float* xb = x + blockIndex * kQK;
+    float xq[kQK];
+    if (gQ8Act != 0) {
+        q8_quantize_block(xb, xq);
+        xb = xq;
+    }
     const uint8_t* scales_and_signs = block->qs + kQK / 4;
     for (int ib = 0; ib < kQK / 32; ++ib) {
         const uint32_t aux = load_u32(scales_and_signs + 4 * ib);
@@ -453,6 +482,11 @@ __device__ __forceinline__ float dot_block<22>(const uint8_t* row, const float* 
     const float d = half_to_float(block->d);
     float acc = 0.0f;
     const float* xb = x + blockIndex * kQK;
+    float xq[kQK];
+    if (gQ8Act != 0) {
+        q8_quantize_block(xb, xq);
+        xb = xq;
+    }
     const uint8_t* qs = block->qs;
     const uint8_t* signs = block->qs + kQK / 8;
     for (int ib = 0; ib < kQK / 32; ++ib) {
@@ -593,6 +627,11 @@ __device__ __forceinline__ float dot_block<19>(const uint8_t* row, const float* 
     const uint8_t* qs = block->qs;
     const uint16_t* qh = block->qh;
     const float* xb = x + blockIndex * kQK;
+    float xq[kQK];
+    if (gQ8Act != 0) {
+        q8_quantize_block(xb, xq);
+        xb = xq;
+    }
     float acc = 0.0f;
     for (int ib = 0; ib < kQK / 32; ++ib) {
         const float dl = d * (2 * ((qh[ib] >> 12) & 7) + 1);
@@ -618,6 +657,11 @@ __device__ __forceinline__ float dot_block<21>(const uint8_t* row, const float* 
     const uint8_t* qh = block->qh;
     const uint8_t* signs = block->signs;
     const float* xb = x + blockIndex * kQK;
+    float xq[kQK];
+    if (gQ8Act != 0) {
+        q8_quantize_block(xb, xq);
+        xb = xq;
+    }
     float acc = 0.0f;
     for (int ib32 = 0; ib32 < kQK / 32; ib32 += 2) {
         const float db1 = d * (1.0f + 2.0f * static_cast<float>(block->scales[ib32 / 2] & 0xF));
@@ -673,6 +717,11 @@ __device__ __forceinline__ float dot_block<13>(const uint8_t* row, const float* 
     const uint8_t* ql = block->qs;
     const uint8_t* qh = block->qh;
     const float* xb = x + blockIndex * kQK;
+    float xq[kQK];
+    if (gQ8Act != 0) {
+        q8_quantize_block(xb, xq);
+        xb = xq;
+    }
     int is = 0;
     uint8_t u1 = 1;
     uint8_t u2 = 2;
