@@ -212,3 +212,7 @@ indexer端到端：CPU 11.171s，GPU 104.406s（热缓存）与109.279s（冷缓
 - 数据完整性：00001/00002/00004/00005/00008分片SHA256与上游一致；稠密GEMV与CPU一致；token 671嵌入与gguf-py逐位一致。
 - 端到端（France提示）：Engram开argmax输出` Paris. The capital of France`（512.3s、I/O 57.5GB），Engram关` Paris. Paris is the capital`（1251.5s、I/O 56.8GB）。
 - 贪心对话（Engram开，10提示+12生成）：首token`你好`logit 31.14，输出`你好！我是DeepSe\nSeephemeral，一个`，17分11秒、首token 7分48秒、缓存87.5%。
+
+## 终端输出
+
+对话按 token 流式输出：prefill 结束前显示 `推理中 xx分xx秒`，结束后清行并打印 `助手> `，随后逐字出现。单轮生成上限由 `configs/chat.conf` 的 `CHAT_MAX_NEW` 控制（默认 2048），重复惩罚由 `CHAT_REP`/`CHAT_REP_WINDOW` 控制（默认 1.15/64）。

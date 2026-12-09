@@ -475,6 +475,7 @@ int main(int argc, char** argv) {
         next = infer::sampleTokenWithoutEos(lastLogits, samplerConfig, rng);
         nextLogit = lastLogits.empty() ? 0.0f : lastLogits[static_cast<size_t>(next)];
         const auto prefillEnd = std::chrono::steady_clock::now();
+        progress.stop();
         if (std::getenv("DSV41_CHAT_DEBUG") != nullptr) {
             std::vector<int> order(lastLogits.size());
             for (size_t i = 0; i < order.size(); ++i) {
@@ -500,6 +501,7 @@ int main(int argc, char** argv) {
         auto lastTokenTime = prefillEnd;
         std::printf("助手> ");
         std::fflush(stdout);
+        std::string printed;
         while (static_cast<int>(output.size()) < maxNew && pos < maxContext) {
             if (next == 1) {
                 if (hasContent) {
@@ -509,10 +511,12 @@ int main(int argc, char** argv) {
             }
             output.push_back(next);
             const std::string piece = tokenizer.decode({next});
-            if (!piece.empty()) {
-                std::fwrite(piece.data(), 1, piece.size(), stdout);
+            const std::string full = tokenizer.decode(output);
+            if (full.size() > printed.size() && full.compare(0, printed.size(), printed) == 0) {
+                std::fwrite(full.data() + printed.size(), 1, full.size() - printed.size(), stdout);
                 std::fflush(stdout);
             }
+            printed = full;
             for (unsigned char ch : piece) {
                 if (!std::isspace(ch)) {
                     hasContent = true;
@@ -558,6 +562,10 @@ int main(int argc, char** argv) {
                 ++pos;
             }
         }
+        if (!output.empty()) {
+            std::printf("\n");
+            std::fflush(stdout);
+        }
         if (std::getenv("DSV41_CHAT_IDS")) {
             std::printf("ids:");
             for (int id : output) {
@@ -566,7 +574,6 @@ int main(int argc, char** argv) {
             std::printf("\n");
         }
         const auto turnEnd = std::chrono::steady_clock::now();
-        progress.stop();
         if (failed) {
             continue;
         }
