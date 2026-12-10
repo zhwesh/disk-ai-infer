@@ -16,182 +16,6 @@
 #include <stdexcept>
 #include <vector>
 
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <ctime>
-#include <string>
-#include <dirent.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <unistd.h>
-
-namespace {
-
-/************************************************** */
-
-/**
- * 返回专家切片本地缓存目录。
- * @returns 目录路径，空串表示禁用
- */
-std::string sliceCacheDir() {
-    const char* env = std::getenv("DSV41_EXPERT_CACHE_DIR");
-    std::string dir = env != nullptr ? env : std::string();
-    if (dir.empty()) {
-        return std::string();
-    }
-    ::mkdir(dir.c_str(), 0775);
-    return dir;
-}
-
-/**
- * 返回专家切片本地缓存容量上限。
- * @returns 容量字节数
- */
-size_t sliceCacheCap() {
-    const char* env = std::getenv("DSV41_EXPERT_CACHE_MB");
-    long mb = env != nullptr ? std::atol(env) : 12000L;
-    if (mb <= 0) {
-        return 0;
-    }
-    return static_cast<size_t>(mb) * 1024ULL * 1024ULL;
-}
-
-/**
- * 返回专家切片缓存文件路径。
- * @param key 切片键
- * @returns 文件路径，空串表示禁用
- */
-std::string sliceCachePath(const std::string& key) {
-    std::string dir = sliceCacheDir();
-    if (dir.empty()) {
-        return std::string();
-    }
-    std::string name = key;
-    for (char& ch : name) {
-        if (ch == '/' || ch == '#' || ch == '.') {
-            ch = '_';
-        }
-    }
-    return dir + "/" + name + ".bin";
-}
-
-/**
- * 从缓存文件读取切片。
- * @param path 文件路径
- * @param dst 目标缓冲
- * @param bytes 字节数
- * @returns 是否读取完整
- */
-bool readSliceFile(const std::string& path, void* dst, size_t bytes) {
-    if (path.empty()) {
-        return false;
-    }
-    int fd = ::open(path.c_str(), O_RDONLY);
-    if (fd < 0) {
-        return false;
-    }
-    size_t got = 0;
-    while (got < bytes) {
-        ssize_t n = ::read(fd, static_cast<char*>(dst) + got, bytes - got);
-        if (n <= 0) {
-            break;
-        }
-        got += static_cast<size_t>(n);
-    }
-    ::close(fd);
-    if (got != bytes) {
-        ::unlink(path.c_str());
-        return false;
-    }
-    return true;
-}
-
-/**
- * 写入缓存文件。
- * @param path 文件路径
- * @param src 源缓冲
- * @param bytes 字节数
- */
-void writeSliceFile(const std::string& path, const void* src, size_t bytes) {
-    if (path.empty()) {
-        return;
-    }
-    int fd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-    if (fd < 0) {
-        return;
-    }
-    size_t done = 0;
-    while (done < bytes) {
-        ssize_t n = ::write(fd, static_cast<const char*>(src) + done, bytes - done);
-        if (n <= 0) {
-            break;
-        }
-        done += static_cast<size_t>(n);
-    }
-    ::close(fd);
-    if (done != bytes) {
-        ::unlink(path.c_str());
-    }
-}
-
-/**
- * 按容量上限淘汰最旧的缓存文件。
- * @param capBytes 容量上限
- */
-void evictSliceCache(size_t capBytes) {
-    static size_t writes = 0;
-    if (capBytes == 0 || (++writes % 64) != 0) {
-        return;
-    }
-    std::string dir = sliceCacheDir();
-    if (dir.empty()) {
-        return;
-    }
-    DIR* d = ::opendir(dir.c_str());
-    if (d == nullptr) {
-        return;
-    }
-    struct Item {
-        std::string path;
-        size_t bytes;
-        time_t mtime;
-    };
-    std::vector<Item> items;
-    size_t total = 0;
-    while (struct dirent* e = ::readdir(d)) {
-        const char* n = e->d_name;
-        if (std::strstr(n, ".bin") == nullptr) {
-            continue;
-        }
-        std::string path = dir + "/" + n;
-        struct stat st;
-        if (::stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
-            continue;
-        }
-        items.push_back({path, static_cast<size_t>(st.st_size), st.st_mtime});
-        total += static_cast<size_t>(st.st_size);
-    }
-    ::closedir(d);
-    if (total <= capBytes) {
-        return;
-    }
-    std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
-        return a.mtime < b.mtime;
-    });
-    const size_t target = capBytes * 9 / 10;
-    for (const Item& item : items) {
-        ::unlink(item.path.c_str());
-        total -= item.bytes;
-        if (total <= target) {
-            break;
-        }
-    }
-}
-
-}  // namespace
-
 namespace dsv41 {
 
 namespace {
@@ -416,14 +240,6 @@ bool gpu_linear(GpuTensorCache& cache, const gguf::Model& model,
     const auto t1 = std::chrono::steady_clock::now();
     if (detailed) {
         gAcqMs[name] += std::chrono::duration<double, std::milli>(t1 - t0).count();
-    }
-    if (std::getenv("DSV41_TRACE_LINEAR") != nullptr) {
-        static int gLinCalls = 0;
-        if (gLinCalls < 40) {
-            std::fprintf(stderr, "gemv %s rows=%d cols=%d type=%d bytes=%zu\n",
-                         name.c_str(), rows, (int)cols, (int)type, bytes);
-            ++gLinCalls;
-        }
     }
     if (type != 13 && type != 8 && type != 14 && type != 16 && type != 17 &&
         type != 18 && type != 19 && type != 20 && type != 21 && type != 22 &&
@@ -708,16 +524,10 @@ bool GpuExpertCache::acquire(const gguf::Model& model, const std::string& name,
     std::vector<unsigned char> raw(expertBytes);
     const uint64_t offset = tensor->owner->dataOffset + tensor->offset +
                             static_cast<uint64_t>(expert) * expertBytes;
-    const std::string cachePath = sliceCachePath(key);
     const auto readStart = std::chrono::steady_clock::now();
-    auto readEnd = readStart;
-    if (!readSliceFile(cachePath, raw.data(), expertBytes)) {
-        tensor->owner->read_at(offset, raw.data(), raw.size());
-        readEnd = std::chrono::steady_clock::now();
-        readSeconds_ += std::chrono::duration<double>(readEnd - readStart).count();
-        writeSliceFile(cachePath, raw.data(), expertBytes);
-        evictSliceCache(sliceCacheCap());
-    }
+    tensor->owner->read_at(offset, raw.data(), raw.size());
+    const auto readEnd = std::chrono::steady_clock::now();
+    readSeconds_ += std::chrono::duration<double>(readEnd - readStart).count();
     void* ptr = nullptr;
     if (cudaMalloc(&ptr, expertBytes) != cudaSuccess) {
         cudaGetLastError();

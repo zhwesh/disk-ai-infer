@@ -110,13 +110,6 @@ bool engram_ids(const gguf::Model& model, const Config& config, int layer,
     }
     uint64_t rolling = static_cast<uint64_t>(toks[0]) *
                        static_cast<uint64_t>(mult[0 + e * config.engramNgram]);
-    if (std::getenv("DSV41_IDS_DBG")) {
-        std::fprintf(stderr, "idsdbg layer=%d e=%d toks=%d,%d,%d,%d mult=%lld,%lld,%lld,%lld rolling=%llu\n",
-                     layer, e, toks[0], toks[1], toks[2], toks[3],
-                     (long long)mult[0 + e * config.engramNgram], (long long)mult[1 + e * config.engramNgram],
-                     (long long)mult[2 + e * config.engramNgram], (long long)mult[3 + e * config.engramNgram],
-                     (unsigned long long)rolling);
-    }
     ids.assign(nCols, 0);
     for (int o = 1; o < config.engramNgram; ++o) {
         rolling ^= static_cast<uint64_t>(toks[o]) *
@@ -129,10 +122,6 @@ bool engram_ids(const gguf::Model& model, const Config& config, int layer,
                 return false;
             }
             ids[col] = static_cast<int32_t>(rolling % static_cast<uint64_t>(p) + off);
-            if (std::getenv("DSV41_IDS_DBG") && o == 1 && h == 0) {
-                std::fprintf(stderr, "idsdbg2 layer=%d rolling=%llu p=%lld off=%lld id=%d\n",
-                             layer, (unsigned long long)rolling, (long long)p, (long long)off, ids[col]);
-            }
         }
     }
     return true;

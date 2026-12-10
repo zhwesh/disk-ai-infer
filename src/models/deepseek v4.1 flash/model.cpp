@@ -84,16 +84,16 @@ void DeepSeek41Model::setupCaches() {
     if (std::getenv("DSV41_CPU") != nullptr) {
         return;
     }
-    expertCache_ = std::make_unique<GpuExpertCache>(cacheBytes("DSV41_GPU_MB", 4200));
+    expertCache_ = std::make_unique<GpuExpertCache>(cacheBytes("DSV41_GPU_MB", 4736));
     set_expert_cache(expertCache_.get());
-    tensorCache_ = std::make_unique<GpuTensorCache>(cacheBytes("DSV41_TENSOR_MB", 1500));
+    tensorCache_ = std::make_unique<GpuTensorCache>(cacheBytes("DSV41_TENSOR_MB", 1728));
     set_tensor_cache(tensorCache_.get());
-    const size_t attnMb = cacheBytes("DSV41_ATTN_MB", 4800) / (1024ULL * 1024ULL);
+    const size_t attnMb = cacheBytes("DSV41_ATTN_MB", 4224) / (1024ULL * 1024ULL);
     if (attnMb > 0) {
         attnCache_ = std::make_unique<GpuTensorCache>(attnMb * 1024ULL * 1024ULL);
         set_attention_tensor_cache(attnCache_.get());
     }
-    const size_t outputMb = cacheBytes("DSV41_OUTPUT_MB", 620) / (1024ULL * 1024ULL);
+    const size_t outputMb = cacheBytes("DSV41_OUTPUT_MB", 640) / (1024ULL * 1024ULL);
     if (outputMb > 0) {
         outputCache_ = std::make_unique<GpuTensorCache>(outputMb * 1024ULL * 1024ULL);
         set_output_tensor_cache(outputCache_.get());

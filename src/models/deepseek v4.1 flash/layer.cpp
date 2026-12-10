@@ -434,6 +434,7 @@ bool attention(const gguf::Model& model, const std::string& prefix,
     for (int h = 0; h < kHeads; ++h) {
         rope_interleaved(q, h * kHeadDim + kHeadDim - 64, 64, pos, rope);
     }
+    rope_interleaved(kv, kHeadDim - 64, 64, pos, rope);
     if (const char* dump = std::getenv("DSV41_ATTN_DUMP")) {
         int dumpLayer = 0;
         for (size_t ci = 0; ci < prefix.size(); ++ci) {
