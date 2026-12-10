@@ -23,7 +23,7 @@
 | 量化类型 | Q8_0、Q6_K、IQ3_XXS、IQ3_S、IQ2_XS、IQ2_XXS、IQ2_S、MXFP4、Q5_K、BF16、F32 |
 | 默认计算 | GPU；indexer与部分逐元素在CPU |
 | 默认显存缓存 | 专家4736MB、attention4512MB、张量1536MB、output640MB、Engram256MB，合计11680MB（约11.41GB） |
-| 生成 | 旧base：France→`Paris.`、Germany→`Berlin. It is`、Japan→` Tokyo. Tokyo`；3.58bpw-Q2_K在Engram关闭、RoPE修正后32 token输出`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片` |
+| 生成 | 旧base：France→`Paris.`、Germany→`Berlin. It is`、Japan→` Tokyo. Tokyo`；3.58bpw-Q2_K在Engram关闭、RoPE修正后32 token输出`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片`。2026-12-10用`bin/llama-ids`把同一22个token直接输入llama.cpp，pos9–pos21的top-1与本实现逐位相同（pos21为`4374`即`Se`，logit 41.94），说明Engram开启时`DeepSeSe`为该权重的真实贪心续写，与实现差异无关 |
 | 终端对话 | `bin/dsv41-chat`、`chat.sh`与`configs/chat.conf`；Readline UTF-8、计时、token、tok/s与缓存统计 |
 | 性能 | 旧base 1token 11.0–11.2s；新聊天权重France续写12token 775.911s（修复前）；对齐attention后GPU 12token Engram关12分27秒、首token 5分27秒，Engram开16分29秒、首token 6分42秒；2026-11-27扩大attention显存缓存并关闭内核预读后，12token Engram关10分22秒、首token 3分45秒（缓存86.6%、专家76.7%），I/O读取79.7GB、读写耗时125.3s；默认缓存重排后6token（10提示+6生成）7分56秒、首token4分26秒 |
 | 正确性 | 4 token序列C++与独立Python参考一致（argmax 4146/223/314/39，logit最大差2.3e-5）；多块候选20位置对照argmax全同、logit最大差1.4e-5；详见`docs/validation.md`；新聊天权重12 token输出连贯中文 |
