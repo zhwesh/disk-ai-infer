@@ -23,7 +23,7 @@
 | 量化类型 | Q8_0、Q6_K、IQ3_XXS、IQ3_S、IQ2_XS、IQ2_XXS、IQ2_S、MXFP4、Q5_K、BF16、F32 |
 | 默认计算 | GPU；indexer与部分逐元素在CPU |
 | 默认显存缓存 | 专家4736MB、attention4512MB、张量1536MB、output640MB、Engram256MB，合计11680MB（约11.41GB） |
-| 生成 | 旧base：France→`Paris.`、Germany→`Berlin. It is`、Japan→` Tokyo. Tokyo`；3.58bpw-Q2_K在Engram关闭、RoPE修正后32 token输出`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片`。2026-12-10用`bin/llama-ids`把同一22个token直接输入llama.cpp，pos9–pos21的top-1与本实现逐位相同（pos21为`4374`即`Se`，logit 41.94），说明Engram开启时`DeepSeSe`为该权重的真实贪心续写，与实现差异无关 |
+| 生成 | 旧base：France→`Paris.`、Germany→`Berlin. It is`、Japan→` Tokyo. Tokyo`；3.58bpw-Q2_K在Engram关闭、RoPE修正后32 token输出`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片`。2026-12-10用`bin/llama-ids`把同一22个token直接输入llama.cpp，pos9–pos21的top-1与本实现逐位相同（pos21为`4374`即`Se`，logit 41.94）。2026-12-12按ggml复刻激活量化与16元素组整数累加后，Engram开启的贪心续写为`你好！很高兴认识你！😊\n\n我是 **DeepSeSeek**`（16 token、18分54秒、首token 7分04秒），生成位置pos9–pos21与llama.cpp argmax全部相同 |
 | 终端对话 | `bin/dsv41-chat`、`chat.sh`与`configs/chat.conf`；Readline UTF-8、计时、token、tok/s与缓存统计 |
 | 性能 | 旧base 1token 11.0–11.2s；新聊天权重France续写12token 775.911s（修复前）；对齐attention后GPU 12token Engram关12分27秒、首token 5分27秒，Engram开16分29秒、首token 6分42秒；2026-11-27扩大attention显存缓存并关闭内核预读后，12token Engram关10分22秒、首token 3分45秒（缓存86.6%、专家76.7%），I/O读取79.7GB、读写耗时125.3s；默认缓存重排后6token（10提示+6生成）7分56秒、首token4分26秒 |
 | 正确性 | 4 token序列C++与独立Python参考一致（argmax 4146/223/314/39，logit最大差2.3e-5）；多块候选20位置对照argmax全同、logit最大差1.4e-5；详见`docs/validation.md`；新聊天权重12 token输出连贯中文 |
@@ -122,7 +122,7 @@ E="$M/DeepSeek-V4.1-Flash-1017-Uncensored-3.58bpw-Q2_K-00003-of-00008.gguf"
 
 推理过程中在终端显示`推理中 xx分xx秒`；每轮结束输出总用时、首token用时、提示token数、生成token数、上下文占用、解码tok/s、总吞吐tok/s、总体缓存命中率与专家缓存命中率。缓存命中率按专家、attention、张量、output与Engram缓存的当轮增量计算。
 
-对话默认使用`special`模式：BOS、`<｜System｜>`、`<｜User｜>`、`<｜Assistant｜>`与`<think>`/`</think>`按GGUF词表ID 0、128799、128803、128804、128821、128822拼接；默认关闭thinking。采样默认`temperature=0.0`（贪心），`top_p=1.0`；该量化档位在`temperature=1.0`下可能选中低概率token。2026-12-03修正RoPE配对方式（相邻元素成对）后，Engram关闭路径32 token输出`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片`（32分31秒、首token 7分28秒、缓存91.2%）；Engram开启时第14位置重复`Se`（llama.cpp同前缀为`ek`），暂以`ENGRAM="-"`运行。多轮两轮各8 token：第一轮`你好`→`你好！😊 又见面啦`（7分16秒、首token2分35秒、缓存79.1%），第二轮`介绍一下你自己`→`你好呀！😊 很高兴又`（6分59秒、首token2分25秒、缓存100%）；历史由持久KV状态携带，第二轮prompt ids为`128803 70979 36005 128804 128822`。thinking模式38 token提示、12 token输出`用户说：用中文自我介绍，简短，简短，100`（39分42秒、首token29分46秒、缓存87.6%，无NaN）。
+对话默认使用`special`模式：BOS、`<｜System｜>`、`<｜User｜>`、`<｜Assistant｜>`与`<think>`/`</think>`按GGUF词表ID 0、128799、128803、128804、128821、128822拼接；默认关闭thinking。采样默认`temperature=0.0`（贪心），`top_p=1.0`；该量化档位在`temperature=1.0`下可能选中低概率token。2026-12-03修正RoPE配对方式（相邻元素成对）后，Engram关闭路径32 token输出`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片`（32分31秒、首token 7分28秒、缓存91.2%）；Engram开启时贪心续写为`你好！很高兴认识你！😊\n\n我是 **DeepSeSeek**`（`configs/chat.conf`已改为默认开启）。多轮两轮各8 token：第一轮`你好`→`你好！😊 又见面啦`（7分16秒、首token2分35秒、缓存79.1%），第二轮`介绍一下你自己`→`你好呀！😊 很高兴又`（6分59秒、首token2分25秒、缓存100%）；历史由持久KV状态携带，第二轮prompt ids为`128803 70979 36005 128804 128822`。thinking模式38 token提示、12 token输出`用户说：用中文自我介绍，简短，简短，100`（39分42秒、首token29分46秒、缓存87.6%，无NaN）。
 
 验证：
 
@@ -193,7 +193,7 @@ indexer端到端：CPU 11.171s，GPU 104.406s（热缓存）与109.279s（冷缓
 7. 当前不使用CUDA Graph。
 8. 未实现多盘放置与NVMe/HDD分层。
 9. 官方对激活模拟fp8/fp4量化，本项目未实现。
-10. Engram关闭时3.58bpw-Q2_K可生成连贯中文（32 token：`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片`）；Engram开启时同一提示输出`你好！很高兴认识你！😊\n\n我是 **DeepSeSe`，`ek`被替换为`Se`。2026-12-09逐位置对照确认Engram张量与门控本身与llama一致（cos不低于0.9992），残余差异属Q8_0激活量化噪声（`q`相对差1.2e-3）经MoE与Engram放大，非单一逻辑错误；llama无法按`heads_per_ngram=0`关闭Engram，`cb_eval`导出的Engram张量为0字节，独立真值不可得。`configs/chat.conf`暂用`ENGRAM="-"`。
+10. Engram关闭时3.58bpw-Q2_K可生成连贯中文（32 token：`你好！很高兴认识你！😊\n\n我是 **DeepSeek**，一个由深度求索公司创造的 AI 助手。我支持处理文字和图片`）；Engram开启时同一提示的贪心续写为`你好！很高兴认识你！😊\n\n我是 **DeepSeSeek**`（16 token），生成位置pos9–pos21与llama.cpp argmax全部相同。2026-12-12复刻ggml激活量化后，单块点积与ggml逐位一致、`output.weight`行级最大相对差3.7e-6、`blk.0.attn_q_a.weight`为1.0e-5（差异来自AVX2 vec_dot分道累加顺序）。`llama-cli`输出的`你好！我是DeepSeek，由深度求索公司创造的AI助手。`与该贪心轨迹不一致：pos11处`70037`（35.289）与`10805`（34.947）仅差0.34，`llama-cli`默认`temperature=0.8`采样约四成概率选择`我是`，该文本属采样结果。`configs/chat.conf`已恢复Engram开启。
 
 ## 十、后续计划
 

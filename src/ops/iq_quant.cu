@@ -328,10 +328,10 @@ __device__ int gQ8K = 1;
 void copy_tables() {
     {
         const char* q8x = std::getenv("DSV41_Q8X");
-        const int v = (q8x != nullptr && q8x[0] == '1') ? 1 : 0;
+        const int v = (q8x != nullptr && q8x[0] == '0') ? 0 : 1;
         cudaMemcpyToSymbol(gQ8Act, &v, sizeof(v));
         const char* q8k = std::getenv("DSV41_Q8K");
-        const int vk = (q8k != nullptr && q8k[0] == '1') ? 1 : 0;
+        const int vk = (q8k != nullptr && q8k[0] == '0') ? 0 : 1;
         cudaMemcpyToSymbol(gQ8K, &vk, sizeof(vk));
     }
     cudaError_t err = cudaMemcpyToSymbol(c_iq2xxs_grid, iq2xxs_grid, sizeof(iq2xxs_grid));
@@ -539,44 +539,65 @@ __device__ __forceinline__ float dot_block<20>(const uint8_t* row, const float* 
 template <>
 __device__ __forceinline__ float dot_block<14>(const uint8_t* row, const float* x, int blockIndex) {
     const BlockQ6K* block = reinterpret_cast<const BlockQ6K*>(row) + blockIndex;
-    const float d = half_to_float(block->d);
-    float xq[kQK];
+    const float dw = half_to_float(block->d);
     const float* xb = x + blockIndex * kQK;
-    if (gQ8Act != 0 && gQ8K != 0) {
-        for (int g = 0; g < kQK / 16; ++g) {
-            float amax = 0.0f;
-            for (int j = g * 16; j < g * 16 + 16; ++j) {
-                const float ax = fabsf(xb[j]);
-                amax = ax > amax ? ax : amax;
-            }
-            const float dx = amax / 127.0f;
-            const float inv = dx > 0.0f ? 1.0f / dx : 0.0f;
-            for (int j = g * 16; j < g * 16 + 16; ++j) {
-                xq[j] = rintf(xb[j] * inv) * dx;
-            }
-        }
-        xb = xq;
-    }
+    int8_t a[kQK];
     const uint8_t* ql = block->ql;
     const uint8_t* qh = block->qh;
-    const int8_t* sc = block->scales;
-    float acc = 0.0f;
     for (int n = 0; n < kQK; n += 128) {
         for (int l = 0; l < 32; ++l) {
-            const int is = l / 16;
-            const int q1 = static_cast<int>((ql[l] & 0xF) | (((qh[l] >> 0) & 3) << 4)) - 32;
-            const int q2 = static_cast<int>((ql[l + 32] & 0xF) | (((qh[l] >> 2) & 3) << 4)) - 32;
-            const int q3 = static_cast<int>((ql[l] >> 4) | (((qh[l] >> 4) & 3) << 4)) - 32;
-            const int q4 = static_cast<int>((ql[l + 32] >> 4) | (((qh[l] >> 6) & 3) << 4)) - 32;
-            acc += d * static_cast<float>(sc[is + 0]) * q1 * xb[l + 0];
-            acc += d * static_cast<float>(sc[is + 2]) * q2 * xb[l + 32];
-            acc += d * static_cast<float>(sc[is + 4]) * q3 * xb[l + 64];
-            acc += d * static_cast<float>(sc[is + 6]) * q4 * xb[l + 96];
+            a[n + l + 0] = (int8_t)((ql[l + 0] & 0xF) | (((qh[l] >> 0) & 3) << 4)) - 32;
+            a[n + l + 32] = (int8_t)((ql[l + 32] & 0xF) | (((qh[l] >> 2) & 3) << 4)) - 32;
+            a[n + l + 64] = (int8_t)((ql[l + 0] >> 4) | (((qh[l] >> 4) & 3) << 4)) - 32;
+            a[n + l + 96] = (int8_t)((ql[l + 32] >> 4) | (((qh[l] >> 6) & 3) << 4)) - 32;
         }
         ql += 64;
         qh += 32;
-        sc += 8;
-        xb += 128;
+    }
+    if (gQ8Act != 0 && gQ8K != 0) {
+        float max = 0.0f;
+        float amax = 0.0f;
+        for (int j = 0; j < kQK; ++j) {
+            const float ax = fabsf(xb[j]);
+            if (ax > amax) {
+                amax = ax;
+                max = xb[j];
+            }
+        }
+        if (amax == 0.0f) {
+            return 0.0f;
+        }
+        const float iscale = -127.0f / max;
+        const float dq = -max / 127.0f;
+        int qx[kQK];
+        for (int j = 0; j < kQK; ++j) {
+            const float v = rintf(iscale * xb[j]);
+            qx[j] = static_cast<int>(v > 127.0f ? 127.0f : v);
+        }
+        int32_t aux32[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+        const int8_t* sc = block->scales;
+        int is = 0;
+        int base = 0;
+        for (int j = 0; j < kQK / 16; ++j) {
+            const int scale = sc[is++];
+            for (int l = 0; l < 8; ++l) {
+                aux32[l] += scale * (qx[base + l] * a[base + l]);
+            }
+            for (int l = 0; l < 8; ++l) {
+                aux32[l] += scale * (qx[base + 8 + l] * a[base + 8 + l]);
+            }
+            base += 16;
+        }
+        const float d = dw * dq;
+        float sumf = 0.0f;
+        for (int l = 0; l < 8; ++l) {
+            sumf += d * static_cast<float>(aux32[l]);
+        }
+        return sumf;
+    }
+    float acc = 0.0f;
+    for (int n = 0; n < kQK; ++n) {
+        acc += dw * static_cast<float>(block->scales[n / 16]) * static_cast<float>(a[n]) * xb[n];
     }
     return acc;
 }
@@ -601,18 +622,7 @@ __device__ __forceinline__ float dot_block<114>(const uint8_t* row, const float*
     const float* xb = x + blockIndex * kQK;
     float xq[kQK];
     if (gQ8Act != 0 && gQ8K != 0) {
-        for (int g = 0; g < kQK / 16; ++g) {
-            float amax = 0.0f;
-            for (int j = g * 16; j < g * 16 + 16; ++j) {
-                const float ax = fabsf(xb[j]);
-                amax = ax > amax ? ax : amax;
-            }
-            const float dx = amax / 127.0f;
-            const float inv = dx > 0.0f ? 1.0f / dx : 0.0f;
-            for (int j = g * 16; j < g * 16 + 16; ++j) {
-                xq[j] = rintf(xb[j] * inv) * dx;
-            }
-        }
+        q8_quantize_block(xb, xq);
         xb = xq;
     }
     float acc = 0.0f;
@@ -827,6 +837,15 @@ __device__ __forceinline__ float warp_sum(float v) {
     return v;
 }
 
+__device__ __forceinline__ double warp_sum_d(double v) {
+    v += __shfl_down_sync(0xffffffffu, v, 16);
+    v += __shfl_down_sync(0xffffffffu, v, 8);
+    v += __shfl_down_sync(0xffffffffu, v, 4);
+    v += __shfl_down_sync(0xffffffffu, v, 2);
+    v += __shfl_down_sync(0xffffffffu, v, 1);
+    return v;
+}
+
 /**
  * 每warp一行，lane按block步进累加点积
  * @param weights 量化权重
@@ -897,7 +916,7 @@ __global__ void gemv_warp_kernel(const uint8_t* weights, const float* x, float* 
     }
     const int blocks = cols / kBlock;
     const uint8_t* rowPtr = weights + static_cast<size_t>(row) * blocks * kBytes;
-    float acc = 0.0f;
+
     if (TYPE == 8 && gDbgDump != 0 && row == 0 && blocks <= 160) {
         for (int b = lane; b < blocks; b += 32) {
             const float* xb = x + b * 32;
@@ -924,12 +943,13 @@ __global__ void gemv_warp_kernel(const uint8_t* weights, const float* x, float* 
             }
         }
     }
+    double acc = 0.0;
     for (int b = lane; b < blocks; b += 32) {
         acc += dot_block<TYPE>(rowPtr, x, b);
     }
-    acc = warp_sum(acc);
+    acc = warp_sum_d(acc);
     if (lane == 0) {
-        y[row] = acc;
+        y[row] = static_cast<float>(acc);
     }
 }
 
@@ -1277,6 +1297,8 @@ void gemv(uint32_t type, const void* weights, const float* x, float* y,
     }
     const int rowsPerBlock = kGemvWarps;
     const int blocks = (rows + rowsPerBlock - 1) / rowsPerBlock;
+    const int kBlk = (type == 8 || type == 20 || type == 39) ? 32 : kQK;
+    const size_t smem = 0;
     cudaError_t err = cudaSuccess;
     if (type == 16) {
         gemv_warp_kernel<16><<<blocks, threads, 0, stream>>>(w, x, y, rows, cols);
